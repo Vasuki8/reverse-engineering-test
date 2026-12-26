@@ -16,7 +16,12 @@ CREATE TABLE IF NOT EXISTS importers(
 CREATE TABLE IF NOT EXISTS records(
   hs TEXT NOT NULL, importer_id INTEGER NOT NULL REFERENCES importers(id), month TEXT NOT NULL,
   line TEXT NOT NULL, origin TEXT, goods TEXT, fob_usd REAL, net_kg REAL, supplier TEXT,
+  cif_usd REAL, duty_usd REAL, vat_usd REAL,
   PRIMARY KEY(hs, importer_id, month, line)) WITHOUT ROWID;
+-- Totals by 6-digit code and origin, rebuilt after each load. Only for countries that publish values.
+CREATE TABLE IF NOT EXISTS flows(
+  country TEXT NOT NULL, hs6 TEXT NOT NULL, origin TEXT NOT NULL, fob_usd REAL, net_kg REAL, priced_usd REAL,
+  duty_usd REAL, dutied_usd REAL, PRIMARY KEY(country, hs6, origin)) WITHOUT ROWID;
 """
 COUNTRIES = {"AR": "Argentina", "CO": "Colombia", "PE": "Peru", "GB": "United Kingdom"}
 
@@ -29,8 +34,10 @@ def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
-    if "supplier" not in {r["name"] for r in db.execute("PRAGMA table_info(records)")}:
-        db.execute("ALTER TABLE records ADD COLUMN supplier TEXT")  # database made before Colombia was added
+    present = {r["name"] for r in db.execute("PRAGMA table_info(records)")}
+    for column, kind in (("supplier", "TEXT"), ("cif_usd", "REAL"), ("duty_usd", "REAL"), ("vat_usd", "REAL")):
+        if column not in present:
+            db.execute(f"ALTER TABLE records ADD COLUMN {column} {kind}")  # database made by an earlier version
     return db
 
 
@@ -71,8 +78,8 @@ def load(db, country, filename, digest, rows):
     def flush():
         before = db.total_changes
         batch.sort(key=lambda r: r[:4])  # key order keeps inserts into a large table fast
-        db.executemany("INSERT OR IGNORE INTO records(hs,importer_id,month,line,origin,goods,fob_usd,net_kg,supplier) "
-                       "VALUES(?,?,?,?,?,?,?,?,?)", batch)
+        db.executemany("INSERT OR IGNORE INTO records(hs,importer_id,month,line,origin,goods,fob_usd,net_kg,supplier,"
+                       "cif_usd,duty_usd,vat_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", batch)
         batch.clear()
         return db.total_changes - before
 
@@ -89,7 +96,8 @@ def load(db, country, filename, digest, rows):
                      row.get("postcode"))).lastrowid
             months.add(row["month"])
             batch.append((row["hs"], importer, row["month"], row.get("line", ""), row.get("origin"),
-                          row.get("goods"), row.get("fob_usd"), row.get("net_kg"), row.get("supplier")))
+                          row.get("goods"), row.get("fob_usd"), row.get("net_kg"), row.get("supplier"),
+                          row.get("cif_usd"), row.get("duty_usd"), row.get("vat_usd")))
             if len(batch) >= 50000:
                 records += flush()
         records += flush()
@@ -99,6 +107,12 @@ def load(db, country, filename, digest, rows):
                    "VALUES(?,?,?,?,?,?,?,?)",
                    (country, filename, digest, datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     min(months), max(months), records, skipped))
+        db.execute("DELETE FROM flows WHERE country=?", (country,))
+        db.execute("""INSERT INTO flows SELECT i.country, substr(r.hs, 1, 6), COALESCE(r.origin, ''), SUM(r.fob_usd),
+                      SUM(CASE WHEN r.net_kg > 0 THEN r.net_kg END), SUM(CASE WHEN r.net_kg > 0 THEN r.fob_usd END),
+                      SUM(r.duty_usd), SUM(CASE WHEN r.duty_usd IS NOT NULL THEN COALESCE(r.cif_usd, r.fob_usd) END)
+                      FROM records r CROSS JOIN importers i ON i.id = r.importer_id
+                      WHERE i.country = ? AND r.fob_usd IS NOT NULL GROUP BY 1, 2, 3""", (country,))
     return {"file": filename, "status": "loaded", "records": records, "skipped": skipped}
 
 

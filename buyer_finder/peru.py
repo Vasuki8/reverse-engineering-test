@@ -7,7 +7,8 @@ import re
 import struct
 
 COLUMNS = ("CODI_ADUAN", "ANO_PRESE", "NUME_CORRE", "NUME_SERIE", "FECH_INGSI", "LIBR_TRIBU", "DNOMBRE",
-           "PART_NANDI", "PAIS_ORIGE", "DESC_COMER", "FOB_DOLPOL", "PESO_NETO")
+           "PART_NANDI", "PAIS_ORIGE", "DESC_COMER", "FOB_DOLPOL", "PESO_NETO",
+           "FLE_DOLAR", "SEG_DOLAR", "ADV_DOLAR", "IGV_DOLAR", "IPM_DOLAR")
 COMPANY = re.compile(r"20[0-9]{9}")
 DATE = re.compile(r"20[0-9]{2}(0[1-9]|1[0-2])[0-3][0-9]")
 CODE = re.compile(r"[0-9]{9,10}")
@@ -41,15 +42,20 @@ def number(text):
         return None
 
 
+def total(*texts):
+    return sum(number(text) or 0 for text in texts)
+
+
 def parse(stream):
     return map(_row, read_dbf(stream.read(), COLUMNS))
 
 
 def _row(values):
-    customs, year, declaration, series, date, tax_id, name, hs, origin, goods, fob, kg = values
+    customs, year, declaration, series, date, tax_id, name, hs, origin, goods, fob, kg, freight, insurance, duty, vat, vat_city = values
     # Company tax numbers start with 20. Anything else is hidden or could be a private individual.
     if not COMPANY.fullmatch(tax_id) or not name or not DATE.fullmatch(date) or not CODE.fullmatch(hs):
         return None
     return {"key": tax_id, "tax_id": tax_id, "name": name, "hs": hs.zfill(10), "month": date[:6],
             "line": f"{customs}-{year}-{declaration}-{series}", "origin": origin or None,
-            "goods": re.sub(r"\s+", " ", goods) or None, "fob_usd": number(fob), "net_kg": number(kg)}
+            "goods": re.sub(r"\s+", " ", goods) or None, "fob_usd": number(fob), "net_kg": number(kg),
+            "cif_usd": total(fob, freight, insurance), "duty_usd": number(duty), "vat_usd": total(vat, vat_city)}

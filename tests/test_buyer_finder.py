@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from buyer_finder import argentina, colombia, fetch, peru, store, uk, web
+from buyer_finder import argentina, colombia, fetch, market, market_pages, peru, products, store, uk, web
 from buyer_finder.__main__ import main
 
 
@@ -40,12 +40,13 @@ def dbf(columns, rows):
 
 COLUMNS = [("CODI_ADUAN", 3), ("ANO_PRESE", 2), ("NUME_CORRE", 6), ("FECH_INGSI", 8), ("LIBR_TRIBU", 11),
            ("DNOMBRE", 40), ("PAIS_ORIGE", 3), ("NUME_SERIE", 4), ("PART_NANDI", 10), ("DESC_COMER", 90),
-           ("FOB_DOLPOL", 14), ("PESO_NETO", 14)]
+           ("FOB_DOLPOL", 14), ("PESO_NETO", 14), ("FLE_DOLAR", 11), ("SEG_DOLAR", 11), ("ADV_DOLAR", 11),
+           ("IGV_DOLAR", 11), ("IPM_DOLAR", 11)]
 ROW = ["118", "26", "000001", "20261105", "20123456789", "CAF\u00c9 PERUANO SAC", "IN", "1", "901211000",
-       "CAFE  TOSTADO", "1500.50", "300"]
+       "CAFE  TOSTADO", "1500.50", "300", "90", "9.50", "96", "250", "40"]
 HIDDEN = ["118", "26", "000002", "20261105", "No Disponible", "No Disponible - Ley  29733", "IN", "1", "901211000",
-          "X", "5", "1"]
-SOLE_TRADER = ["118", "26", "000003", "20261105", "10123456789", "PRIVATE PERSON", "IN", "1", "901211000", "X", "5", "1"]
+          "X", "5", "1", "0", "0", "0", "0", "0"]
+SOLE_TRADER = ["118", "26", "000003", "20261105", "10123456789", "PRIVATE PERSON", "IN", "1", "901211000", "X", "5", "1", "0", "0", "0", "0", "0"]
 
 
 def ar_line(declaration, item, name, value, hs="0901.21.00", origin="315", tax="010"):
@@ -65,12 +66,13 @@ CO_ROW = {"NUMERO_FORMULARIO": "3202600001", "FECHA_PRESENTACION": "20261008", "
           "NOMBRE_IMPORTADOR": "COMPAnIA CAFETERA &amp; CIA SAS", "DIRECCION_IMPORTADOR": "CL 1  2 3",
           "DEPARTAMENTO_IMPORTADOR": "Antioquia", "SUBPARTIDA_ARANCELARIA": "901211000", "CODIGO_PAIS_ORIGEN": "356",
           "NOMBRE_EXPORTADOR": "MUMBAI COFFEE LTD", "VALOR_FOB_USD": "2500.75", "PESO_NETO": "90.0",
+          "VALOR_CIF_USD": "2600", "TOTAL_LIQUIDADO_ARANCEL": "1040000", "TOTAL_LIQUIDADO_IVA": "572000", "TASA_CAMBIO": "4000",
           "DESCRIPCION_MERCANCIA": "DO 123 PEDIDO 9 PRODUCTO: CAFE TOSTADO"}
 
 
 def xlsx(rows, columns=tuple(CO_ROW)):
     """A sheet written like DIAN's: text inside each cell, numbers as values, empty cells self-closed."""
-    letters = [chr(65 + n) if n < 26 else "A" + chr(39 + n) for n in range(40)][20:20 + len(columns)]  # U..Z, AA..AF
+    letters = [chr(65 + n) if n < 26 else "A" + chr(39 + n) for n in range(40)][20:20 + len(columns)]  # U..Z, AA..AJ
     body = ""
     for n, row in enumerate([dict(zip(columns, columns)), *rows], 1):
         cells = "".join(
@@ -160,6 +162,11 @@ class Argentina(Base):
         self.assertEqual([r["fob_usd"] for r in kept], [100.5, 20.0, 30.0])
         self.assertEqual(len({r["line"] for r in kept}), 3)
 
+    def test_duty_and_vat_are_added_up_from_the_repeated_lines(self):
+        first, second = [r for r in self.rows() if r][:2]
+        self.assertEqual((first["duty_usd"], first["vat_usd"]), (1.5, 1.5))
+        self.assertEqual((second["duty_usd"], second["vat_usd"]), (1.5, 0.0))
+
     def test_people_are_left_out_and_spellings_of_srl_agree(self):
         rows = self.rows()
         self.assertEqual(rows.count(None), 1)
@@ -183,7 +190,13 @@ class Colombia(Base):
         self.assertEqual((row["name"], row["address"], row["supplier"], row["origin"], row["goods"], row["hs"]),
                          ("COMPA\u00d1IA CAFETERA & CIA SAS", "CL 1 2 3, Antioquia", "MUMBAI COFFEE LTD", "IN", "CAFE TOSTADO", "0901211000"))
         self.assertEqual((row["fob_usd"], row["net_kg"], row["month"]), (2500.75, 90.0, "202610"))
+        self.assertEqual((row["cif_usd"], row["duty_usd"], row["vat_usd"]), (2600.0, 260.0, 143.0))
         self.assertEqual((zone["origin"], zone["supplier"]), (None, None))
+
+    def test_private_suppliers_are_not_named(self):
+        for name, origin, hidden in (("APELLIDO OTRO NOMBRE SEGUNDO", "EC", True), ("APELLIDO OTRO NOMBRE SEGUNDO", "CN", False),
+                                     ("ARROCERA APELLIDO OTRO", "EC", False), ("INVENTADA DEL SUR S.A.", "PE", False)):
+            self.assertEqual(colombia.is_person(name, origin), hidden, (name, origin))
 
     def test_order_numbers_are_not_shown_as_goods(self):
         self.assertIsNone(colombia.product("DO 1078 PEDIDO CO260503. DECLARACION(1-1). CUMPLE CON REGLAMENTO"))
@@ -293,14 +306,14 @@ class Web(Base):
 
     def test_results_are_escaped(self):
         self.fill()
-        status, html = self.get("/?code=090121")
+        status, html = self.get("/buyers?code=090121")
         self.assertEqual(status, 200)
         self.assertIn("ACME COFFEE LTD", html)
         self.assertIn("=EVIL &lt;b&gt;LTD", html)
         self.assertNotIn("<b>LTD", html)
 
     def test_bad_code_explains_itself(self):
-        status, html = self.get("/?code=%22%3E%3Cscript%3E")
+        status, html = self.get("/buyers?code=%22%3E%3Cscript%3E")
         self.assertEqual(status, 400)
         self.assertIn("Enter a product code", html)
         self.assertNotIn("<script>", html)
@@ -313,7 +326,9 @@ class Web(Base):
         self.assertEqual(len(text.strip().splitlines()), 4)
 
     def test_empty_database(self):
-        self.assertIn("Nothing is loaded yet", self.get("/")[1])
+        self.assertIn("Nothing is loaded yet", self.get("/buyers")[1])
+        self.assertIn("none yet", self.get("/")[1])
+        self.assertEqual(self.get("/ideas?country=CO")[0], 200)
 
 
 class Fetching(Base):
@@ -362,6 +377,74 @@ class Fetching(Base):
         self.assertEqual(set(second.values()), {"already saved"})
         self.assertEqual([name for name, _ in newest], ["ma14201226.zip"])
         self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(first))
+
+
+class NewCountriesOnThePage(Base):
+    def test_supplier_is_shown_and_exported(self):
+        store.load(self.db, "CO", "co", "co1", colombia.parse(io.BytesIO(CO)))
+        store.load(self.db, "AR", "ar", "ar1", argentina.parse(io.BytesIO(AR)))
+        status, html = web.page(self.db, "0901", "", "", 0)
+        self.assertEqual(status, 200)
+        self.assertIn("<td>MUMBAI COFFEE LTD</td>", html)
+        self.assertNotIn("No UK address", html)
+        header, *rows = web.export(self.db, "0901", "CO", "").splitlines()
+        self.assertIn("top_suppliers", header)
+        self.assertIn("MUMBAI COFFEE LTD", rows[0])
+
+
+class Market(Base):
+    """Colombia: 2 kinds of coffee from India and China. Peru: Indian coffee only."""
+
+    def setUp(self):
+        super().setUp()
+        def row(number, origin, fob, duty, supplier, hs="901211000"):
+            return {**CO_ROW, "NUMERO_FORMULARIO": str(number), "CODIGO_PAIS_ORIGEN": origin, "VALOR_FOB_USD": str(fob),
+                    "VALOR_CIF_USD": str(fob * 1.25), "TOTAL_LIQUIDADO_ARANCEL": str(duty * 4000), "TOTAL_LIQUIDADO_IVA": "0",
+                    "PESO_NETO": "100.0", "NOMBRE_EXPORTADOR": supplier, "SUBPARTIDA_ARANCELARIA": hs}
+        rows = [row(1, "356", 40000, 5000, "MUMBAI COFFEE LTD"), row(2, "156", 960000, 0, "SHANGHAI BEANS LTD"),
+                row(3, "156", 500000, 31250, "SHANGHAI BEANS LTD", "8517130000")]
+        store.load(self.db, "CO", "co", "co1", colombia.parse(io.BytesIO(xlsx(rows))))
+        peru_row = ROW[:10] + ["90000", "300"] + ROW[12:]
+        store.load(self.db, "PE", "pe", "pe1", peru.parse(io.BytesIO(dbf(COLUMNS, [peru_row]))))
+
+    def test_report(self):
+        colombian, peruvian = market.report(self.db, "0901")["markets"]
+        self.assertEqual((colombian["country"], colombian["per_month"], colombian["room"]), ("CO", 1_000_000, 960_000))
+        self.assertEqual((colombian["home"]["rank"], colombian["home"]["share"], colombian["home"]["price"]), (2, 0.04, 400.0))
+        self.assertEqual((colombian["home"]["duty_rate"], colombian["others_duty"]), (0.1, 0.0))
+        self.assertEqual([s["name"] for s in colombian["suppliers"]], ["SHANGHAI BEANS LTD", "MUMBAI COFFEE LTD"])
+        self.assertEqual((peruvian["home"]["share"], peruvian["room"]), (1.0, 0.0))
+        self.assertAlmostEqual(peruvian["per_month"], 90000 * 30.44 / 7)  # one weekly file
+
+    def test_ideas_need_a_big_market_and_proof_elsewhere(self):
+        found = market.ideas(self.db, "CO")
+        self.assertEqual([(i["code"], i["proven"]["country"], i["home_duty"]) for i in found], [("090121", "PE", 0.1)])
+        self.assertEqual(market.ideas(self.db, "PE"), [])
+
+    def test_reloading_keeps_totals_right(self):
+        store.load(self.db, "PE", "pe2", "pe2", peru.parse(io.BytesIO(dbf(COLUMNS, [ROW[:2] + ["000009"] + ROW[3:]]))))
+        total = self.db.execute("SELECT SUM(fob_usd) FROM flows WHERE country='PE'").fetchone()[0]
+        self.assertEqual(total, 91500.5)
+
+    def test_product_search(self):
+        self.assertEqual([p["code"] for p in products.find(self.db, "roasted coffees")], ["090121"])
+        with mock.patch.object(products, "table", return_value={"090121": "Widgets (excl. gadgets)"}):
+            self.assertEqual(len(products.find(self.db, "widget")), 1)
+            self.assertEqual(products.find(self.db, "gadget"), [])
+        self.assertEqual([p["code"] for p in products.find(self.db, "phones")], ["851713"])
+
+    def test_pages(self):
+        status, html = market_pages.market_page(self.db, "0901")
+        self.assertEqual(status, 200)
+        for text in ("India is number 2 with 4.0%, behind China (96.0%).", "India is the largest source with 100.0%.",
+                     "Indian goods paid 10.0% duty; goods from China paid 0%.", "SHANGHAI BEANS LTD", "Before you ship"):
+            self.assertIn(text, html)
+        self.assertIn('href="/?q=090121"', market_pages.market_page(self.db, "coffee")[1])
+        self.assertIn("No product found", market_pages.market_page(self.db, "zzz")[1])
+        self.assertEqual(market_pages.market_page(self.db, "09")[0], 400)
+        self.assertIn("&lt;b&gt;x", market_pages.market_page(self.db, "<b>x")[1])
+        self.assertNotIn("<b>x", market_pages.market_page(self.db, "<b>x")[1])
+        self.assertIn("Peru, 100.0% of its imports", market_pages.ideas_page(self.db, "CO")[1])
 
 
 class NewCountriesOnThePage(Base):

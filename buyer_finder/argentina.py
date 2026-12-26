@@ -1,7 +1,7 @@
 """ARCA monthly import files: impo_202611.lst inside 202611.zip and so on.
 
 Text columns split by apostrophes. The file repeats every item once per tax charged,
-in scattered places, so each declaration item is counted only the first time.
+in scattered places, so each declaration item is counted once and its taxes are added up.
 FOB_DOLAR is the item's value in US dollars; FOB_TOTAL covers the whole declaration.
 """
 import re
@@ -31,15 +31,18 @@ BUSINESS_WORD = re.compile(
 OPERATOR = re.compile(r"^\(?OEASEG\)?\s*")  # flag for an authorised economic operator
 MONTH = re.compile(rb"20[0-9]{2}(0[1-9]|1[0-2])")
 CODE = re.compile(r"[0-9]{8}")
+TAXES = {b"010": "duty_usd", b"415": "vat_usd"}  # an item without a duty line was charged none
 
 
 def organisation(raw):
     """The cleaned-up name, or None when it could be a private individual."""
     text = re.sub(r"\s+", " ", raw.decode("cp1252", "replace")).strip().upper()
     name = re.sub(r"(?<=[A-Z])[#?](?=[A-Z])", "Ñ", OPERATOR.sub("", text))  # COMPA#IA -> COMPAÑIA
-    if name and (name != text or LEGAL_FORM.search(name) or BUSINESS_WORD.search(name)):
-        return name
-    return None
+    return name if name and (name != text or is_business(name)) else None
+
+
+def is_business(name):
+    return bool(LEGAL_FORM.search(name) or BUSINESS_WORD.search(name))
 
 
 def company_key(name):
@@ -48,25 +51,35 @@ def company_key(name):
 
 
 def parse(stream):
-    seen, names = set(), {}
+    items, names = {}, {}
     for line in stream:
         parts = line.split(b"'")
         if len(parts) != 16 or not MONTH.fullmatch(parts[3]):
             continue  # page headings
         item = parts[1] + parts[2]
-        if item in seen:
-            continue
-        seen.add(item)
-        if parts[4] not in names:
-            names[parts[4]] = organisation(parts[4])
-        name, hs = names[parts[4]], parts[13].decode("ascii", "replace").replace(".", "").strip()
-        if name is None or not CODE.fullmatch(hs):
-            yield None
-            continue
-        try:
-            value = float(parts[8])
-        except ValueError:
-            value = None
-        yield {"key": company_key(name), "name": name, "hs": hs, "month": parts[3].decode(),
-               "line": f"{parts[1].decode('ascii', 'replace').strip()}-{int(parts[2])}",
-               "origin": ARGENTINA.get(parts[11].decode("ascii", "replace").strip()), "fob_usd": value}
+        if item not in items:
+            items[item] = _row(parts, names)
+        row, tax = items[item], TAXES.get(parts[14])
+        if row and tax:
+            row[tax] += amount(parts[15]) or 0
+    for item in list(items):
+        yield items.pop(item)  # frees memory as rows are stored
+
+
+def amount(raw):
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _row(parts, names):
+    if parts[4] not in names:
+        names[parts[4]] = organisation(parts[4])
+    name, hs = names[parts[4]], parts[13].decode("ascii", "replace").replace(".", "").strip()
+    if name is None or not CODE.fullmatch(hs):
+        return None
+    return {"key": company_key(name), "name": name, "hs": hs, "month": parts[3].decode(),
+            "line": f"{parts[1].decode('ascii', 'replace').strip()}-{int(parts[2])}",
+            "origin": ARGENTINA.get(parts[11].decode("ascii", "replace").strip()), "fob_usd": amount(parts[8]),
+            "duty_usd": 0.0, "vat_usd": 0.0}

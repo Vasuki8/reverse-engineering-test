@@ -137,6 +137,23 @@ Several paid services mainly repackage these statistics. Trade Data Monitor ([FA
 
 Official mirror data has known errors too. Imports are usually valued with freight and insurance and exports without. The OECD puts that gap near 5% of import value and finds goods re-exported through hubs distort the figures more *[Documented]* ([OECD](https://www.oecd.org/content/dam/oecd/en/publications/reports/2025/04/the-oecd-balanced-international-merchandise-trade-dataset-bimts_a521edbf/07518168-en.pdf)). Older ITC guidance uses about 10% ([ITC](https://www.intracen.org/file/trademap-userguide-enpdf)).
 
+## A platform for Indian traders must offer more than tariffs and trends
+
+India's government already gives away much of what such a platform would show. **Charging for tariffs and trends alone would be hard; named buyers, rival suppliers and real prices are the gap** *[Inference]*.
+
+| What a trader asks | Free official source | What is left to add |
+|---|---|---|
+| Which market, what product? | [Trade Connect](https://trade.gov.in): product and country guides. [TIA portal](https://trade-analytics.commerce.gov.in/public/de/quickfiles/FAQs_Final_Public_page.pdf)†, opened November 2025: public trend pages *[Documented]* | Markets where India sells little although it already sells the product nearby |
+| What duty? | Trade Connect's tariff and trade agreement explorer *[Documented]* | The duty customs really charged, by origin. Argentina's, Colombia's and Peru's files record it *(file checked)* |
+| Who buys, and who competes? | Neither portal was seen to name buyers | Importers from all three countries, and foreign suppliers from Colombia *(file checked)* |
+| What paperwork? | [DGFT](https://www.dgft.gov.in) issues the mandatory Importer-Exporter Code *[Documented]* | Links are enough at first |
+
+**A true world ranking needs open or licensed statistics.** UN Comtrade needs a licence to share 100,000 or more records ([terms](https://uncomtrade.org/docs/re-dissemination-of-data/)). WTO tariff data is for non-commercial use, according to search extracts ([terms](https://ttd.wto.org/docs/Terms_of_Use_WTO_Tariff_and_Trade_Data.pdf)†). Eurostat and the UK allow commercial reuse, so they are the safer base.
+
+**Named Indian companies stay out** because of Section 135AA, above. Indian importers can still be served with suppliers named in other countries' files.
+
+The first version of this is in `buyer_finder/`.
+
 ## Start free, and pay only for names or history
 
 These recommendations are our inferences from the evidence above.

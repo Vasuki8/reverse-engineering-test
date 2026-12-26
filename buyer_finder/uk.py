@@ -14,7 +14,8 @@ PLACEHOLDER = re.compile(r"(REVENUE|HMRC).*RUBY HOUSE", re.IGNORECASE)
 MONTH = re.compile(r"20[0-9]{2}(0[1-9]|1[0-2])")
 
 
-def parse(raw):
+def parse(stream):
+    raw = stream.read()
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:

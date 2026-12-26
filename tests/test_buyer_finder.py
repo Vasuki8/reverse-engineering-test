@@ -13,8 +13,9 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from buyer_finder import fetch, peru, store, uk, web
+from buyer_finder import argentina, colombia, fetch, peru, store, uk, web
 from buyer_finder.__main__ import main
+
 
 def uk_line(month, number, name, street, postcode, *codes):
     return "\t".join([month, number, name, street, "Leeds", "", "", "", postcode, *codes] + [""] * (50 - len(codes)))
@@ -47,6 +48,45 @@ HIDDEN = ["118", "26", "000002", "20261105", "No Disponible", "No Disponible - L
 SOLE_TRADER = ["118", "26", "000003", "20261105", "10123456789", "PRIVATE PERSON", "IN", "1", "901211000", "X", "5", "1"]
 
 
+def ar_line(declaration, item, name, value, hs="0901.21.00", origin="315", tax="010"):
+    return (f"001'{declaration:<16}'{item:>10}'202611'{name[:30]:<30}'8'02'{'5':>18}'{value:>10}'{'999':>10}'DOL'"
+            f"{origin}'{origin}'{hs}'{tax}'{'1.5':>10}" + " " * 40)
+
+
+AR = "\n".join([
+    "\x0cADU'DESTINACION     '  NUM_ITEM'FECHA_'NOMBRE_IMPORTADOR             'M'UN'C' FOB_DOLAR' FOB_TOTAL'DIV'PAI'PAI'POS_NCM   'COD'     MONTO",
+    ar_line("26001IC01", 1, "TOSTADORA SUR S. R. L.", "100.5"),
+    ar_line("26001IC01", 2, "TOSTADORA SUR S. R. L.", "20"),
+    ar_line("26001IC02", 1, "PEREZ JUAN SALVADOR", "7"),
+    ar_line("26001IC01", 1, "TOSTADORA SUR S. R. L.", "100.5", tax="415"),
+    ar_line("26001IC03", 1, "TOSTADORA SUR SRL", "30", origin="253"), ""]).encode("cp1252")
+
+CO_ROW = {"NUMERO_FORMULARIO": "3202600001", "FECHA_PRESENTACION": "20261008", "NIT_IMPORTADOR": "900000001",
+          "NOMBRE_IMPORTADOR": "COMPAnIA CAFETERA &amp; CIA SAS", "DIRECCION_IMPORTADOR": "CL 1  2 3",
+          "DEPARTAMENTO_IMPORTADOR": "Antioquia", "SUBPARTIDA_ARANCELARIA": "901211000", "CODIGO_PAIS_ORIGEN": "356",
+          "NOMBRE_EXPORTADOR": "MUMBAI COFFEE LTD", "VALOR_FOB_USD": "2500.75", "PESO_NETO": "90.0",
+          "DESCRIPCION_MERCANCIA": "DO 123 PEDIDO 9 PRODUCTO: CAFE TOSTADO"}
+
+
+def xlsx(rows, columns=tuple(CO_ROW)):
+    """A sheet written like DIAN's: text inside each cell, numbers as values, empty cells self-closed."""
+    letters = [chr(65 + n) if n < 26 else "A" + chr(39 + n) for n in range(40)][20:20 + len(columns)]  # U..Z, AA..AF
+    body = ""
+    for n, row in enumerate([dict(zip(columns, columns)), *rows], 1):
+        cells = "".join(
+            f'<c r="{c}{n}" s="1"/>' if not row.get(k) else f'<c r="{c}{n}"><v>{row[k]}</v></c>' if k in ("PESO_NETO",) and n > 1
+            else f'<c r="{c}{n}" t="inlineStr"><is><t>{row[k]}</t></is></c>' for c, k in zip(letters, columns))
+        body += f'<row r="{n}">{cells}</row>'
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as book:
+        book.writestr("xl/worksheets/sheet1.xml", f"<worksheet><sheetData>{body}</sheetData></worksheet>")
+    return out.getvalue()
+
+
+CO = xlsx([CO_ROW, {**CO_ROW, "NUMERO_FORMULARIO": "3202600002", "NIT_IMPORTADOR": "0", "NOMBRE_IMPORTADOR": "PERSONA NATURAL"},
+           {**CO_ROW, "NUMERO_FORMULARIO": "3202600003", "CODIGO_PAIS_ORIGEN": "991", "NOMBRE_EXPORTADOR": ""}])
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -58,8 +98,8 @@ class Base(unittest.TestCase):
 
     def fill(self):
         peru_raw = dbf(COLUMNS, [ROW, HIDDEN, SOLE_TRADER])
-        return (store.load(self.db, "GB", "uk", UK, uk.parse(UK)),
-                store.load(self.db, "PE", "pe", peru_raw, peru.parse(peru_raw)))
+        return (store.load(self.db, "GB", "uk", "uk1", uk.parse(io.BytesIO(UK))),
+                store.load(self.db, "PE", "pe", "pe1", peru.parse(io.BytesIO(peru_raw))))
 
 
 class Loading(Base):
@@ -74,24 +114,24 @@ class Loading(Base):
 
     def test_same_file_twice(self):
         self.fill()
-        self.assertEqual(store.load(self.db, "GB", "again", UK, uk.parse(UK))["status"], "already loaded")
+        self.assertEqual(store.load(self.db, "GB", "again", "uk1", uk.parse(io.BytesIO(UK)))["status"], "already loaded")
 
     def test_overlapping_files_store_a_record_once(self):
         self.fill()
         raw = dbf(COLUMNS, [ROW, ROW[:2] + ["000009"] + ROW[3:]])
-        self.assertEqual(store.load(self.db, "PE", "next week", raw, peru.parse(raw))["records"], 1)
+        self.assertEqual(store.load(self.db, "PE", "next week", "pe2", peru.parse(io.BytesIO(raw)))["records"], 1)
 
     def test_unknown_columns_are_named_in_the_error(self):
         with self.assertRaisesRegex(ValueError, "no column .*PART_NANDI.*it has: OTHER"):
-            peru.parse(dbf([("OTHER", 40)], [["x"]]))
+            peru.parse(io.BytesIO(dbf([("OTHER", 40)], [["x"]])))
 
     def test_truncated_table_is_rejected(self):
         with self.assertRaises(ValueError):
-            peru.parse(dbf(COLUMNS, [ROW, ROW])[:-60])
+            peru.parse(io.BytesIO(dbf(COLUMNS, [ROW, ROW])[:-60]))
 
     def test_unrecognised_file_leaves_nothing_behind(self):
         with self.assertRaises(ValueError):
-            store.load(self.db, "GB", "empty", b"\n", uk.parse(b"\n"))
+            store.load(self.db, "GB", "empty", "x", uk.parse(io.BytesIO(b"\n")))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM sources").fetchone()[0], 0)
 
     def test_nine_digit_codes_get_their_leading_zero_back(self):
@@ -100,14 +140,91 @@ class Loading(Base):
 
     def test_hmrc_office_is_not_shown_as_an_address(self):
         for street in ("HM REVENUE AND CUSTOMS\tRUBY HOUSE", "HMRC DEFAULT ADDRESS\tRUBY HOUSE"):
-            row = next(uk.parse(f"202602\t1\tFOREIGN SRL\t{street}\tABERDEEN\t\t\tAB10 1ZP\t09012100".encode()))
+            line = f"202602\t1\tFOREIGN SRL\t{street}\tABERDEEN\t\t\tAB10 1ZP\t09012100"
+            row = next(uk.parse(io.BytesIO(line.encode())))
             self.assertEqual((row["address"], row["postcode"], row["key"]), (None, None, "FOREIGN SRL|AB101ZP"))
-        row = next(uk.parse(b"202602\t1\tREAL LTD\tRUBY HOUSE\t1 ROAD\t\t\t\tM1 1AA\t09012100"))
+        row = next(uk.parse(io.BytesIO(b"202602\t1\tREAL LTD\tRUBY HOUSE\t1 ROAD\t\t\t\tM1 1AA\t09012100")))
         self.assertEqual(row["address"], "RUBY HOUSE, 1 ROAD")
 
     def test_impossible_date_is_skipped(self):
         raw = dbf(COLUMNS, [ROW, ROW[:3] + ["20261305"] + ROW[4:]])
-        self.assertEqual([r is None for r in peru.parse(raw)], [False, True])
+        self.assertEqual([r is None for r in peru.parse(io.BytesIO(raw))], [False, True])
+
+
+class Argentina(Base):
+    def rows(self):
+        return list(argentina.parse(io.BytesIO(AR)))
+
+    def test_an_item_repeated_for_each_tax_counts_once(self):
+        kept = [r for r in self.rows() if r]
+        self.assertEqual([r["fob_usd"] for r in kept], [100.5, 20.0, 30.0])
+        self.assertEqual(len({r["line"] for r in kept}), 3)
+
+    def test_people_are_left_out_and_spellings_of_srl_agree(self):
+        rows = self.rows()
+        self.assertEqual(rows.count(None), 1)
+        self.assertEqual({r["key"] for r in rows if r}, {"TOSTADORA SUR SRL"})
+
+    def test_origin_codes(self):
+        self.assertEqual([r["origin"] for r in self.rows() if r], ["IN", "IN", None])  # 253 is a free zone
+
+    def test_which_names_count_as_organisations(self):
+        for name in ("Q X Z S A", "INVENTADA S. A. U.", "INVENTADA SACIFIA", "INVENTADA S A (TORNILLOS Y TUE", "(OEASEG) INVENTADA", "PAPELERA INVENTADA"):
+            self.assertTrue(argentina.organisation(name.encode()), name)
+        for name in ("APELLIDO NOMBRE SALVADOR", "DE APELLIDO NOMBRE JOSE", "SACAPELLIDO NOMBRE", ""):
+            self.assertIsNone(argentina.organisation(name.encode()), name)
+        self.assertEqual(argentina.organisation(b"COMPA#IA DEL SUR"), "COMPA\u00d1IA DEL SUR")
+
+
+class Colombia(Base):
+    def test_supplier_and_cleaning(self):
+        row, hidden, zone = colombia.parse(io.BytesIO(CO))
+        self.assertIsNone(hidden)
+        self.assertEqual((row["name"], row["address"], row["supplier"], row["origin"], row["goods"], row["hs"]),
+                         ("COMPA\u00d1IA CAFETERA & CIA SAS", "CL 1 2 3, Antioquia", "MUMBAI COFFEE LTD", "IN", "CAFE TOSTADO", "0901211000"))
+        self.assertEqual((row["fob_usd"], row["net_kg"], row["month"]), (2500.75, 90.0, "202610"))
+        self.assertEqual((zone["origin"], zone["supplier"]), (None, None))
+
+    def test_order_numbers_are_not_shown_as_goods(self):
+        self.assertIsNone(colombia.product("DO 1078 PEDIDO CO260503. DECLARACION(1-1). CUMPLE CON REGLAMENTO"))
+        self.assertIsNone(colombia.product(""))
+        self.assertEqual(colombia.product("DO 1078. NOMBRE COMERCIAL: BLUSA"), "BLUSA")
+        self.assertEqual(colombia.product("CAFE TOSTADO EN GRANO"), "CAFE TOSTADO EN GRANO")
+
+    def test_older_country_codes_are_refused(self):
+        raw = xlsx([{**CO_ROW, "FECHA_PRESENTACION": "20241231"}])
+        with self.assertRaisesRegex(ValueError, "before January 2025"):
+            list(colombia.parse(io.BytesIO(raw)))
+
+    def test_missing_column_is_named(self):
+        raw = xlsx([CO_ROW], tuple(c for c in CO_ROW if c != "NOMBRE_EXPORTADOR"))
+        with self.assertRaisesRegex(ValueError, "no column NOMBRE_EXPORTADOR"):
+            list(colombia.parse(io.BytesIO(raw)))
+
+    def test_shared_text_and_cut_short_sheets_are_refused(self):
+        for body in ('<row r="1"><c r="A1" t="s"><v>0</v></c></row>', '<row r="1"><c r="A1"><v>1</v></c>'):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as book:
+                book.writestr("xl/worksheets/sheet1.xml", "<sheetData>" + body)
+            with self.assertRaises(ValueError):
+                list(colombia.parse(io.BytesIO(out.getvalue())))
+
+
+class Revisions(Base):
+    def test_a_revised_file_is_refused_instead_of_mixed_in(self):
+        self.fill()
+        with self.assertRaisesRegex(ValueError, "earlier version"):
+            store.load(self.db, "GB", "uk", "uk2", uk.parse(io.BytesIO(UK)))
+
+    def test_database_from_before_suppliers_still_opens(self):
+        path = str(self.dir / "old.sqlite")
+        old = store.sqlite3.connect(path)
+        old.executescript(store.SCHEMA.replace(", supplier TEXT", ""))
+        old.close()
+        db = store.connect(path)
+        self.addCleanup(db.close)
+        store.load(db, "CO", "co", "co1", colombia.parse(io.BytesIO(CO)))
+        self.assertEqual(store.search(db, "0901")["rows"][0]["suppliers"], ["MUMBAI COFFEE LTD"])
 
 
 class Searching(Base):
@@ -200,6 +317,25 @@ class Web(Base):
 
 
 class Fetching(Base):
+    def test_newest_month_may_not_be_published_yet(self):
+        good = io.BytesIO()
+        with zipfile.ZipFile(good, "w") as archive:
+            archive.writestr("impo_202611.lst", "x")
+        page = b"".join(b'<a href="download.aspx?filename=%s.zip">' % m for m in (b"202610", b"202611", b"202612"))
+
+        def run(bad):
+            def answer(url, timeout):
+                return io.BytesIO(page if url.endswith(".asp") else b"BL55 2026-12-26" if bad in url else good.getvalue())
+            with mock.patch("urllib.request.urlopen", answer):
+                return dict(fetch.fetch("AR", self.dir / bad, latest=1, pause=0))
+        self.assertEqual({k: v[:5] for k, v in run("202612").items()}, {"202612.zip": "not p", "202611.zip": "saved"})
+        with self.assertRaisesRegex(ValueError, "not a complete zip"), mock.patch.dict(
+                fetch.PAGES, AR=(*fetch.PAGES["AR"][:3], 3)):
+            def answer(url, timeout):
+                return io.BytesIO(page if url.endswith(".asp") else b"BL55" if "202611" in url else good.getvalue())
+            with mock.patch("urllib.request.urlopen", answer):
+                list(fetch.fetch("AR", self.dir / "later", pause=0))
+
     def test_only_new_import_files_are_saved(self):
         site, folder = self.dir / "site", self.dir / "files"
         (site / "a").mkdir(parents=True)
@@ -218,12 +354,27 @@ class Fetching(Base):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         page = f"http://127.0.0.1:{server.server_port}/page.htm"
-        with mock.patch.dict(fetch.PAGES, PE=(page, fetch.PAGES["PE"][1])):
+        with mock.patch.dict(fetch.PAGES, PE=(page, *fetch.PAGES["PE"][1:])):
             first = dict(fetch.fetch("PE", folder, pause=0))
             second = dict(fetch.fetch("PE", folder, pause=0))
+            newest = list(fetch.fetch("PE", self.dir / "other", latest=1, pause=0))
         self.assertEqual(sorted(first), ["ma07131226.zip", "ma14201226.zip"])
         self.assertEqual(set(second.values()), {"already saved"})
+        self.assertEqual([name for name, _ in newest], ["ma14201226.zip"])
         self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(first))
+
+
+class NewCountriesOnThePage(Base):
+    def test_supplier_is_shown_and_exported(self):
+        store.load(self.db, "CO", "co", "co1", colombia.parse(io.BytesIO(CO)))
+        store.load(self.db, "AR", "ar", "ar1", argentina.parse(io.BytesIO(AR)))
+        status, html = web.page(self.db, "0901", "", "", 0)
+        self.assertEqual(status, 200)
+        self.assertIn("<td>MUMBAI COFFEE LTD</td>", html)
+        self.assertNotIn("No UK address", html)
+        header, *rows = web.export(self.db, "0901", "CO", "").splitlines()
+        self.assertIn("top_suppliers", header)
+        self.assertIn("MUMBAI COFFEE LTD", rows[0])
 
 
 class CommandLine(Base):

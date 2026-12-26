@@ -41,8 +41,8 @@ def number(text):
         return None
 
 
-def parse(raw):
-    return map(_row, read_dbf(raw, COLUMNS))
+def parse(stream):
+    return map(_row, read_dbf(stream.read(), COLUMNS))
 
 
 def _row(values):

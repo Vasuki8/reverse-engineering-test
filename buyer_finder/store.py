@@ -1,5 +1,4 @@
 """SQLite storage and search."""
-import hashlib
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -12,14 +11,14 @@ CREATE TABLE IF NOT EXISTS sources(
 CREATE TABLE IF NOT EXISTS importers(
   id INTEGER PRIMARY KEY, country TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
   tax_id TEXT, address TEXT, postcode TEXT, UNIQUE(country, key));
--- One row per importer, code and month in the UK; per customs line in Peru.
+-- One row per importer, code and month in the UK; per customs line elsewhere.
 -- The key starts with hs, so a search reads one contiguous part of the table.
 CREATE TABLE IF NOT EXISTS records(
   hs TEXT NOT NULL, importer_id INTEGER NOT NULL REFERENCES importers(id), month TEXT NOT NULL,
-  line TEXT NOT NULL, origin TEXT, goods TEXT, fob_usd REAL, net_kg REAL,
+  line TEXT NOT NULL, origin TEXT, goods TEXT, fob_usd REAL, net_kg REAL, supplier TEXT,
   PRIMARY KEY(hs, importer_id, month, line)) WITHOUT ROWID;
 """
-COUNTRIES = {"GB": "United Kingdom", "PE": "Peru"}
+COUNTRIES = {"AR": "Argentina", "CO": "Colombia", "PE": "Peru", "GB": "United Kingdom"}
 
 
 class CodeError(ValueError):
@@ -30,6 +29,8 @@ def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    if "supplier" not in {r["name"] for r in db.execute("PRAGMA table_info(records)")}:
+        db.execute("ALTER TABLE records ADD COLUMN supplier TEXT")  # database made before Colombia was added
     return db
 
 
@@ -52,15 +53,16 @@ def name_key(name):
     return re.sub(r"[\W_]+", " ", name.upper()).strip()
 
 
-def load(db, country, filename, raw, rows):
+def load(db, country, filename, digest, rows):
     """Store parsed rows. A row is a dict, or None for a line the parser left out.
 
     Loading the same file twice does nothing, and a record that appears in two
     overlapping files is stored once. All or nothing: an error undoes the file.
     """
-    digest = hashlib.sha256(raw).hexdigest()
     if db.execute("SELECT 1 FROM sources WHERE sha256=?", (digest,)).fetchone():
         return {"file": filename, "status": "already loaded", "records": 0, "skipped": 0}
+    if db.execute("SELECT 1 FROM sources WHERE country=? AND filename=?", (country, filename)).fetchone():
+        raise ValueError(f"{filename}: an earlier version of this file is loaded. Start a new database to use the revised one")
     ids = {r["key"]: r["id"] for r in db.execute("SELECT key,id FROM importers WHERE country=?", (country,))}
     db.execute("PRAGMA cache_size = -200000")  # 200 MB while loading
     records = skipped = 0
@@ -69,7 +71,8 @@ def load(db, country, filename, raw, rows):
     def flush():
         before = db.total_changes
         batch.sort(key=lambda r: r[:4])  # key order keeps inserts into a large table fast
-        db.executemany("INSERT OR IGNORE INTO records VALUES(?,?,?,?,?,?,?,?)", batch)
+        db.executemany("INSERT OR IGNORE INTO records(hs,importer_id,month,line,origin,goods,fob_usd,net_kg,supplier) "
+                       "VALUES(?,?,?,?,?,?,?,?,?)", batch)
         batch.clear()
         return db.total_changes - before
 
@@ -86,7 +89,7 @@ def load(db, country, filename, raw, rows):
                      row.get("postcode"))).lastrowid
             months.add(row["month"])
             batch.append((row["hs"], importer, row["month"], row.get("line", ""), row.get("origin"),
-                          row.get("goods"), row.get("fob_usd"), row.get("net_kg")))
+                          row.get("goods"), row.get("fob_usd"), row.get("net_kg"), row.get("supplier")))
             if len(batch) >= 50000:
                 records += flush()
         records += flush()
@@ -136,17 +139,17 @@ def search(db, code, country=None, origin=None, limit=50, offset=0):
     rows = everyone if limit is None else everyone[offset:offset + limit]
     shown = {r["id"]: r for r in rows}
     for row in rows:
-        row.update(origins=[], goods=None)
-    for column, field in (("origin", "origins"), ("goods", "goods")):
+        row.update(origins=[], suppliers=[], goods=None)
+    for column, field in (("origin", "origins"), ("supplier", "suppliers"), ("goods", "goods")):
         for importer, value in db.execute(
                 f"""SELECT r.importer_id, r.{column} {source} AND r.{column} IS NOT NULL
                     GROUP BY r.importer_id, r.{column} ORDER BY COUNT(*) DESC, r.{column}""", args):
             row = shown.get(importer)
             if row is None:
                 continue
-            if field == "origins":
-                if len(row["origins"]) < 3:
-                    row["origins"].append(value)
+            if field != "goods":
+                if len(row[field]) < 3:
+                    row[field].append(value)
             elif row["goods"] is None:
                 row["goods"] = value
     return {"code": code, "origin": origin, "total": len(everyone), "rows": rows}

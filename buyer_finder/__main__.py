@@ -1,29 +1,38 @@
 """Command line: python -m buyer_finder --help"""
 import argparse
-import io
+import hashlib
 import pathlib
+import re
 import sys
 import zipfile
 
-from . import fetch, peru, store, uk, web
+from . import argentina, colombia, fetch, peru, store, uk, web
 
-PARSERS = {"GB": (uk.parse, (".txt",)), "PE": (peru.parse, (".dbf",))}
-MAX_BYTES = 1_000_000_000
+# Country: (parser, the table's name inside the zip, largest size accepted when unzipped)
+PARSERS = {
+    "AR": (argentina.parse, r"impo_\d{6}\.lst", 20_000_000_000),
+    "CO": (colombia.parse, r"\d\d_Importaciones_\d{4}_\w+\.xlsx", 1_000_000_000),
+    "GB": (uk.parse, r".*\.txt", 1_000_000_000),
+    "PE": (peru.parse, r".*\.dbf", 1_000_000_000),
+}
 
 
-def tables(path, suffixes):
-    """Yield (name, bytes) for a plain file, or for each matching file inside a zip."""
-    raw = path.read_bytes()
-    if not zipfile.is_zipfile(io.BytesIO(raw)):
-        yield path.name, raw
-        return
-    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        for item in archive.infolist():
-            if item.is_dir() or pathlib.PurePath(item.filename).suffix.lower() not in suffixes:
-                continue
-            if item.file_size > MAX_BYTES:
-                raise ValueError(f"{item.filename} is too large to load")
-            yield f"{path.name}/{item.filename}", archive.read(item)
+def tables(path, pattern, max_bytes):
+    """Yield (name, digest, open file) for a plain file, or for each matching file inside a zip."""
+    with path.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if not zipfile.is_zipfile(file) or re.fullmatch(pattern, path.name, re.IGNORECASE):
+            file.seek(0)
+            yield path.name, digest, file
+            return
+        with zipfile.ZipFile(file) as archive:
+            for item in archive.infolist():
+                if item.is_dir() or not re.fullmatch(pattern, pathlib.PurePath(item.filename).name, re.IGNORECASE):
+                    continue
+                if item.file_size > max_bytes:
+                    raise ValueError(f"{item.filename} is too large to load")
+                with archive.open(item) as table:
+                    yield f"{path.name}/{item.filename}", f"{digest}/{item.filename}", table
 
 
 def main(argv=None):
@@ -33,13 +42,14 @@ def main(argv=None):
     p = sub.add_parser("fetch", help="download official files you do not have yet")
     p.add_argument("country", choices=sorted(PARSERS))
     p.add_argument("--folder", type=pathlib.Path, default=pathlib.Path("data/files"))
+    p.add_argument("--latest", type=int, help="how many of the newest files to take (default: 1, or all for Peru)")
     p = sub.add_parser("load", help="load downloaded government files")
     p.add_argument("country", choices=sorted(PARSERS))
     p.add_argument("files", nargs="+", type=pathlib.Path)
     p = sub.add_parser("search", help="list importers of a product code")
     p.add_argument("code")
     p.add_argument("--country", choices=sorted(store.COUNTRIES))
-    p.add_argument("--origin", help="two-letter country of origin, for example IN (Peru only)")
+    p.add_argument("--origin", help="two-letter country of origin, for example IN (not for the UK)")
     p.add_argument("--limit", type=int, default=20)
     sub.add_parser("coverage", help="show what is loaded")
     p = sub.add_parser("serve", help="open the search page on this computer")
@@ -47,7 +57,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.command == "fetch":
         try:
-            for name, status in fetch.fetch(args.country, args.folder):
+            for name, status in fetch.fetch(args.country, args.folder, args.latest):
                 print(f"{name}: {status}", flush=True)
         except (ValueError, OSError) as error:
             print(f"error: {error}", file=sys.stderr)
@@ -59,13 +69,13 @@ def main(argv=None):
     db = store.connect(args.db)
     try:
         if args.command == "load":
-            parse, suffixes = PARSERS[args.country]
+            parse, pattern, max_bytes = PARSERS[args.country]
             for path in args.files:
                 found = False
-                for name, raw in tables(path, suffixes):
+                for name, digest, table in tables(path, pattern, max_bytes):
                     found = True
                     print("{file}: {status}, {records} records, {skipped} rows skipped".format(
-                        **store.load(db, args.country, name, raw, parse(raw))))
+                        **store.load(db, args.country, name, digest, parse(table))), flush=True)
                 if not found:
                     raise ValueError(f"{path.name}: no {args.country} table inside")
         elif args.command == "coverage":
@@ -75,7 +85,9 @@ def main(argv=None):
             result = store.search(db, args.code, args.country, args.origin, args.limit)
             print(f"{result['total']} importers of {result['code']}")
             for r in result["rows"]:
-                extra = f" | from {', '.join(r['origins'])} | {r['goods'] or ''}" if r["origins"] else ""
+                extra = f" | from {', '.join(r['origins'])}" if r["origins"] else ""
+                extra += f" | suppliers: {'; '.join(r['suppliers'])}" if r["suppliers"] else ""
+                extra += f" | {r['goods']}" if r["goods"] else ""
                 print(f"{r['country']} | {r['name']} | {r['months']} of {r['months_loaded']} months, last {r['last_month']}{extra}")
     except (ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)

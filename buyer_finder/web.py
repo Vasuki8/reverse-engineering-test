@@ -33,7 +33,7 @@ a{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-off
 .table-wrapper{overflow:auto;max-inline-size:100%;max-block-size:80vh;container-type:inline-size;
 border-block:1px solid var(--line);margin-block:1rem}
 table{border-collapse:separate;border-spacing:0;inline-size:100%;
---l2:"Country";--l3:"Months active";--l4:"Last seen";--l5:"Declared value (USD)";--l6:"Origin";--l7:"Example goods"}
+--l2:"Country";--l3:"Months active";--l4:"Last seen";--l5:"Declared value (USD)";--l6:"Origin";--l7:"Suppliers";--l8:"Example goods"}
 caption{text-align:start;font-weight:600;padding-block:.75rem}
 th,td{text-align:start;vertical-align:top;padding:.625rem .75rem;border-block-end:1px solid var(--line)}
 thead{position:sticky;inset-block-start:0;z-index:2}thead th{background:var(--bg);white-space:nowrap}
@@ -47,7 +47,8 @@ tr{border:1px solid var(--line);margin-block-end:1rem}tbody th{inset-block-start
 .num{text-align:start}td:empty{display:none}
 td:nth-child(2)::before{content:var(--l2) ": "}td:nth-child(3)::before{content:var(--l3) ": "}
 td:nth-child(4)::before{content:var(--l4) ": "}td:nth-child(5)::before{content:var(--l5) ": "}
-td:nth-child(6)::before{content:var(--l6) ": "}td:nth-child(7)::before{content:var(--l7) ": "}}
+td:nth-child(6)::before{content:var(--l6) ": "}td:nth-child(7)::before{content:var(--l7) ": "}
+td:nth-child(8)::before{content:var(--l8) ": "}}
 """
 
 
@@ -59,13 +60,15 @@ def table(result, offset):
     body = []
     for r in result["rows"]:
         detail = ", ".join(x for x in (r["address"], r["postcode"], r["tax_id"] and f"Tax ID {r['tax_id']}") if x)
-        detail = detail or "No UK address on file, so it may be based abroad"
+        if r["country"] == "GB" and not detail:
+            detail = "No UK address on file, so it may be based abroad"
         value = f"{r['fob_usd']:,.0f}" if r["fob_usd"] is not None else ""
         body.append(
             f"<tr><th scope=row>{escape(r['name'])}<span>{escape(detail)}</span></th>"
             f"<td>{escape(store.COUNTRIES[r['country']])}</td><td class=num>{r['months']} of {r['months_loaded']}</td>"
             f"<td>{month(r['last_month'])}</td><td class=num>{value}</td>"
-            f"<td>{escape(', '.join(r['origins']))}</td><td>{escape(r['goods'] or '')}</td></tr>")
+            f"<td>{escape(', '.join(r['origins']))}</td><td>{escape('; '.join(r['suppliers']))}</td>"
+            f"<td>{escape(r['goods'] or '')}</td></tr>")
     first = offset + 1
     return (
         '<div class="table-wrapper" tabindex="0" role="region" aria-labelledby="caption"><table>'
@@ -73,7 +76,7 @@ def table(result, offset):
         f'{offset + len(result["rows"]):,} of {result["total"]:,}</caption>'
         "<thead><tr><th scope=col>Importer</th><th scope=col>Country</th><th scope=col class=num>Months active</th>"
         "<th scope=col>Last seen</th><th scope=col class=num>Declared value (USD)</th><th scope=col>Origin</th>"
-        f"<th scope=col>Example goods</th></tr></thead><tbody>{''.join(body)}</tbody></table></div>")
+        f"<th scope=col>Suppliers</th><th scope=col>Example goods</th></tr></thead><tbody>{''.join(body)}</tbody></table></div>")
 
 
 def page(db, code, country, origin, offset):
@@ -113,14 +116,16 @@ def page(db, code, country, origin, offset):
  enterkeyhint="search" aria-describedby="hint{' problem' if error else ''}" value="{escape(code)}"{invalid}></div>
 <div class="group"><label for="country">Country</label><select id="country" name="country">
 <option value="">All countries</option>{options}</select></div>
-<div class="group"><label for="origin">Made in (Peru only)</label><input id="origin" name="origin" maxlength="2"
+<div class="group"><label for="origin">Made in (not UK)</label><input id="origin" name="origin" maxlength="2"
  size="4" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"
  aria-describedby="origin-hint" value="{escape(origin)}"></div><button type="submit">Find importers</button></form></search>
 <p id="hint" class="muted">2 to 10 digits. The first 6 mean the same product in every country.
 <span id="origin-hint">Made in: a two-letter code such as IN, optional.</span></p>
 {f'<p id="problem" class="error" role="alert">{escape(error)}</p>' if error else ''}{output}
-<p class="muted">{escape(facts)}</p><p class="muted">UK files say who imported a product and when, but not its value
-or origin. Peru's files hide supplier names. Neither shows who sold the goods. Contains public sector information licensed under the Open Government Licence v3.0.</p>
+<p class="muted">{escape(facts)}</p><p class="muted">Only Colombia's files name the foreign supplier. Argentina gives no goods
+description or address. The UK gives no value or origin. Lists cover organisations, but the UK does not mark which
+importers are private individuals. Contains public sector information licensed under the Open Government Licence v3.0.
+Other sources: ARCA (Argentina), DIAN (Colombia), SUNAT (Peru).</p>
 </main></body></html>"""
 
 
@@ -134,11 +139,11 @@ def export(db, code, country, origin):
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["importer", "country", "tax_id", "address", "postcode", "months_active", "months_loaded", "last_month",
-                     "declared_value_usd", "net_kg", "top_origins", "example_goods"])
+                     "declared_value_usd", "net_kg", "top_origins", "top_suppliers", "example_goods"])
     for r in store.search(db, code, country, origin, limit=None)["rows"]:
         writer.writerow([safe_cell(v) for v in (
             r["name"], r["country"], r["tax_id"], r["address"], r["postcode"], r["months"], r["months_loaded"], month(r["last_month"]),
-            r["fob_usd"], r["net_kg"], "; ".join(r["origins"]), r["goods"])])
+            r["fob_usd"], r["net_kg"], "; ".join(r["origins"]), "; ".join(r["suppliers"]), r["goods"])])
     return "\ufeff" + out.getvalue()
 
 

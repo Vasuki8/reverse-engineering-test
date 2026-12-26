@@ -98,3 +98,23 @@ Source: http://www.aduanet.gob.pe/aduanas/informae/presentacion_bases_web.htm
 - **Correction:** the second file (MB) has a supplier column, but every row in both weeks checked says "No Disponible" (350,958 and 359,849 rows). This overrides the GitHub source in government_shipment_sources.md. MB does carry brand, model and unit price.
 - In the same week 540 named companies imported goods of Indian origin.
 - No reuse licence is stated. The page cites transparency law 27806. The linked field guide (estructura_bases.xls) returned 404.
+
+### Colombia: DIAN monthly import files
+Source: https://www.dian.gov.co/dian/cifras/Paginas/Bases-Estadisticas-de-Comercio-Exterior-Importaciones-y-Exportaciones.aspx (311 monthly files, 2001 to October 2026)
+- October 2026: 366,981 rows by 163 columns. September 2026: 371,689 rows. Row counts, FOB value and net weight match DIAN's own control totals for both months exactly.
+- The foreign supplier is named (NOMBRE_EXPORTADOR), with address, country and email. 33,016 different supplier names in October. Of the Latin American files checked, this is the only one that does so.
+- Importer name, tax number, address and phone. Private individuals appear only as "PERSONA NATURAL" with tax number 0 (4,244 rows in October).
+- The goods description is cut at 120 characters and usually opens with order and invoice numbers. About 1 row in 8 names the goods.
+- DIAN instruction IN-IIT-0291 says a court decision of 19 September 2022 ordered it to stop hiding companies' names, tax numbers, phones, emails and addresses.
+- Reuse wording on the page: "dichas bases no podrán ser comercializadas, adulteradas o utilizadas total o parcialmente con fines contrarios a la Ley". Ambiguous on resale.
+
+### Argentina: ARCA monthly import files
+Source: https://www.arca.gob.ar/operadoresComercioExterior/informacionAgregada/informacion-agregada.asp (February 2017 to November 2026)
+- November 2026: 5.2 GB of text, 7.4 million lines, but only 511,099 import items. **Each item is repeated once per tax charged, in scattered places.** Adding up every line gives $70.7 billion; counting each item once gives $6.27 billion.
+- For 55,558 of 55,651 US-dollar declarations, the item values add up to the declared total within 1%, which confirms that reading of the columns.
+- Importer name only, cut at 30 characters, no tax number. Private individuals are named. No goods description, weight or supplier.
+- No reuse licence found.
+
+### Checked without success
+- Uruguay: customs' own guide describes daily files on ftp.aduanas.gub.uy that name the importer or exporter. FTP cannot be used from the container, so no file was read.
+- Ecuador: datosabiertos.gob.ec refused the request (firewall page). Paraguay: www.datos.gov.py showed a maintenance page.

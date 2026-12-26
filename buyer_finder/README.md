@@ -15,6 +15,9 @@ python -m unittest                           # tests
 
 **Run `fetch PE` at least once a month.** Peru keeps each weekly file online for only about two months.
 
+`fetch PE` needs a normal internet connection, because Peru's site uses plain HTTP. It fails with "Name or service not
+known" in containers that only allow HTTPS through a proxy, such as Claude Code cloud sessions.
+
 ## What each source gives
 
 | | United Kingdom | Peru |

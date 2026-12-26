@@ -81,3 +81,20 @@ Source: https://www.importyeti.com/faqs/why-do-some-sites-show-a-value-on-every-
 - Logistics Pro: $100 per user per month. (https://www.importyeti.com/pricing/logistics)
 - API is credit-based and separate from Pro.
 - **Resale:** records bought through a paid plan or the API are "yours to keep, use, share, publish, combine with your own data, or resell". Free-tier data is excluded. (https://www.importyeti.com/faqs/can-i-resell-the-data-purchased-from-importyeti) The linked Data Use Policy was not read.
+
+## Government files downloaded and checked (26 Dec 2026)
+
+### UK: HMRC importer details
+Source: https://www.uktradeinfo.com/trade-data/latest-bulk-data-sets/ and its archive page, which goes back to 2016.
+- The October 2026 file has 117,876 lines and 495,085 valid 8-digit codes. Columns: month, line number, name, five address lines, postcode, up to 50 codes. No value, origin or supplier.
+- In the ten files for January to October 2026, about 51,700 of 251,669 importers (21%) have HMRC's own office (Ruby House) as their address. They are probably based abroad (inference).
+- Reuse: "Most content on UK Trade Info is subject to Crown copyright protection and is published under the Open Government Licence". (https://www.uktradeinfo.com/terms-and-conditions/)
+
+### Peru: SUNAT weekly import files
+Source: http://www.aduanet.gob.pe/aduanas/informae/presentacion_bases_web.htm
+- Ten weeks were online, 12 October to 20 December 2026. The page says files are posted every 7 days and stay for two months.
+- Main file (MA), week of 14 to 20 December: 337,368 customs lines. Importer name and tax number, 10-digit code, descriptions, origin, value, freight, insurance, weight.
+- 6,285 of those lines hide the importer, marked "No Disponible - Ley 29733" (Peru's data protection law).
+- **Correction:** the second file (MB) has a supplier column, but every row in both weeks checked says "No Disponible" (350,958 and 359,849 rows). This overrides the GitHub source in government_shipment_sources.md. MB does carry brand, model and unit price.
+- In the same week 540 named companies imported goods of Indian origin.
+- No reuse licence is stated. The page cites transparency law 27806. The linked field guide (estructura_bases.xls) returned 404.

@@ -146,6 +146,7 @@ Of the regions checked, Latin America has the most free official microdata. Colo
 **Peru**
 - [Official] SUNAT posts downloadable databases of definitive regimes every 7 days and keeps them online for two months. MA and MB are import files, X is exports. — [Aduanet](http://www.aduanet.gob.pe/aduanas/informae/presentacion_bases_web.htm)
 - [Official] Web queries by tariff line include importer data, for ranges up to one year. — [SUNAT guide](https://cdn.www.gob.pe/uploads/document/file/1916496/Gu%C3%ADa%20de%20Accesoa%20la%20Informaci%C3%B3n%20-%20SUNAT%20-.pdf)
+- **Superseded 26 Dec 2026:** the supplier column is hidden in the files checked; see verified_primary_pages.md.
 - [Independent] A software project processing the files says MB carries supplier, brand, unit FOB and Incoterm. — [GitHub PR](https://github.com/agrimachmtgdo-ops/reynales-rastreo/pull/358)
 - [Independent] A blog says the public queries are free and searchable by RUC or name. — [thesheriff.pe](https://thesheriff.pe/blog/consulta-de-importador-en-sunat-como-verificar-si-una-empresa-esta-habilitada)
 

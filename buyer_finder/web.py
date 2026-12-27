@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import layout, store
+from .countries import NAMES
 from .market_pages import ideas_page, market_page
 
 PAGE_SIZE = 50
@@ -102,7 +103,8 @@ def handler(db_path):
             if url.path == "/style.css":
                 return self.reply(200, "text/css", layout.CSS)
             with closing(store.connect(db_path)) as db:
-                pages = {"/": lambda: market_page(db, query.get("q", "")[:80]), "/ideas": lambda: ideas_page(db, country),
+                place = query.get("country", "") if query.get("country") in NAMES else ""  # any country, not only those naming importers
+                pages = {"/": lambda: market_page(db, query.get("q", "")[:80], place, "all" in query), "/ideas": lambda: ideas_page(db, place),
                          "/buyers": lambda: page(db, code, country, origin, offset)}
                 if url.path in pages:
                     status, html = pages[url.path]()
@@ -133,6 +135,7 @@ def handler(db_path):
 
 
 def serve(db_path, port):
+    store.connect(db_path).close()  # complain now, not on the first page, when the database does not fit
     server = ThreadingHTTPServer(("127.0.0.1", port), handler(db_path))
     print(f"Trade finder is at http://127.0.0.1:{server.server_port} (Ctrl+C to stop)")
     try:

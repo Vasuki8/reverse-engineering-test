@@ -1,5 +1,7 @@
 """Run with: python -m unittest. All names below are invented."""
 import io
+import json
+import lzma
 import struct
 import tempfile
 import threading
@@ -7,13 +9,15 @@ import unittest
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from buyer_finder import argentina, colombia, fetch, market, market_pages, peru, products, store, uk, web
+from buyer_finder import (argentina, colombia, eu_statistics, exchange, fetch, market, market_pages, peru, products, sevenzip,
+                          store, uk, uk_statistics, web)
 from buyer_finder.__main__ import main
 
 
@@ -229,15 +233,15 @@ class Revisions(Base):
         with self.assertRaisesRegex(ValueError, "earlier version"):
             store.load(self.db, "GB", "uk", "uk2", uk.parse(io.BytesIO(UK)))
 
-    def test_database_from_before_suppliers_still_opens(self):
+    def test_database_from_another_version_is_refused(self):
         path = str(self.dir / "old.sqlite")
         old = store.sqlite3.connect(path)
-        old.executescript(store.SCHEMA.replace(", supplier TEXT", ""))
+        old.execute("CREATE TABLE sources(id INTEGER)")
         old.close()
-        db = store.connect(path)
-        self.addCleanup(db.close)
-        store.load(db, "CO", "co", "co1", colombia.parse(io.BytesIO(CO)))
-        self.assertEqual(store.search(db, "0901")["rows"][0]["suppliers"], ["MUMBAI COFFEE LTD"])
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["--db", path, "coverage"]), 1)
+            self.assertEqual(main(["--db", path, "serve", "--port", "0"]), 1)
+        self.assertEqual(err.getvalue().count("Load the downloaded files into a new database"), 2)
 
 
 class Searching(Base):
@@ -331,7 +335,49 @@ class Web(Base):
         self.assertEqual(self.get("/ideas?country=CO")[0], 200)
 
 
+def seven_zip(name, content, crc=None):
+    """A minimal .7z archive, laid out the way Eurostat's are."""
+    packed = lzma.compress(content, lzma.FORMAT_RAW, filters=[{"id": lzma.FILTER_LZMA1, "dict_size": 1 << 16}])
+    number = lambda n: b"\xc0" + n.to_bytes(2, "little") if n < 1 << 16 else b"\xe0" + n.to_bytes(3, "little")
+    title = b"\0" + (name + "\0").encode("utf-16-le")
+    header = (b"\x01\x04\x06\x00\x01\x09" + number(len(packed)) + b"\x00\x07\x0b\x01\x00\x01\x23\x03\x01\x01\x05"
+              + b"\x5d" + (1 << 16).to_bytes(4, "little") + b"\x0c" + number(len(content)) + b"\x00\x08\x0a\x01"
+              + (zlib.crc32(content) if crc is None else crc).to_bytes(4, "little")
+              + b"\x00\x00\x05\x01\x11" + bytes([len(title)]) + title + b"\x00\x00")
+    start = len(packed).to_bytes(8, "little") + len(header).to_bytes(8, "little") + zlib.crc32(header).to_bytes(4, "little")
+    return sevenzip.MAGIC + b"\0\4" + zlib.crc32(start).to_bytes(4, "little") + start + packed + header
+
+
+class SevenZip(unittest.TestCase):
+    def test_reads_one_file(self):
+        content = b"REPORTER,PARTNER\r\n" * 9000
+        name, size, stream = sevenzip.open_single(io.BytesIO(seven_zip("full_202609.dat", content)))
+        self.assertEqual((name, size, stream.read()), ("full_202609.dat", len(content), content))
+
+    def test_damage_is_noticed(self):
+        whole = seven_zip("a.dat", b"abc" * 9000)
+        for broken in (whole[:-5], whole[:20], whole[:40]):
+            with self.assertRaisesRegex(ValueError, "damaged|cut short"):
+                sevenzip.open_single(io.BytesIO(broken))
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            sevenzip.open_single(io.BytesIO(seven_zip("a.dat", b"abc" * 9000, crc=1)))[2].read()
+
+
 class Fetching(Base):
+    def test_eurostat_files_and_exchange_rates(self):
+        listing = "".join(f'<a href="/files?sort=1&amp;downfile=comext%2Ffull_v2_{m}.7z">' for m in (202608, 202609, 202610, 202552))
+        rates = {"value": {"0": 0.8, "1": 0.75, "2": 1.2, "3": 1.5}, "dimension": {
+            "currency": {"category": {"index": {"GBP": 0, "USD": 1}}}, "time": {"category": {"index": {"2026-08": 0, "2026-09": 1}}}}}
+
+        def answer(url, timeout):
+            text = json.dumps(rates).encode() if "ert_bil" in url else listing.encode() if "dir=" in url else seven_zip("x.dat", b"x")
+            return io.BytesIO(text)
+        with mock.patch.object(fetch.urllib.request, "urlopen", answer):
+            got = list(fetch.fetch("EU-STATS", self.dir / "eu", latest=1, pause=0))
+        self.assertEqual([name for name, _ in got], ["exchange_rates.csv", "full_v2_202609.7z"])  # 202610 is still incomplete
+        saved = exchange.read(self.dir / "eu")
+        self.assertEqual((saved.usd("EUR", "202609"), saved.usd("GBP", "202608")), (1.5, 1.5))
+
     def test_newest_month_may_not_be_published_yet(self):
         good = io.BytesIO()
         with zipfile.ZipFile(good, "w") as archive:
@@ -369,7 +415,7 @@ class Fetching(Base):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         page = f"http://127.0.0.1:{server.server_port}/page.htm"
-        with mock.patch.dict(fetch.PAGES, PE=(page, *fetch.PAGES["PE"][1:])):
+        with mock.patch.dict(fetch.PAGES, PE=((page,), *fetch.PAGES["PE"][1:])):
             first = dict(fetch.fetch("PE", folder, pause=0))
             second = dict(fetch.fetch("PE", folder, pause=0))
             newest = list(fetch.fetch("PE", self.dir / "other", latest=1, pause=0))
@@ -377,19 +423,6 @@ class Fetching(Base):
         self.assertEqual(set(second.values()), {"already saved"})
         self.assertEqual([name for name, _ in newest], ["ma14201226.zip"])
         self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(first))
-
-
-class NewCountriesOnThePage(Base):
-    def test_supplier_is_shown_and_exported(self):
-        store.load(self.db, "CO", "co", "co1", colombia.parse(io.BytesIO(CO)))
-        store.load(self.db, "AR", "ar", "ar1", argentina.parse(io.BytesIO(AR)))
-        status, html = web.page(self.db, "0901", "", "", 0)
-        self.assertEqual(status, 200)
-        self.assertIn("<td>MUMBAI COFFEE LTD</td>", html)
-        self.assertNotIn("No UK address", html)
-        header, *rows = web.export(self.db, "0901", "CO", "").splitlines()
-        self.assertIn("top_suppliers", header)
-        self.assertIn("MUMBAI COFFEE LTD", rows[0])
 
 
 class Market(Base):
@@ -407,23 +440,101 @@ class Market(Base):
         peru_row = ROW[:10] + ["90000", "300"] + ROW[12:]
         store.load(self.db, "PE", "pe", "pe1", peru.parse(io.BytesIO(dbf(COLUMNS, [peru_row]))))
 
+    def add_uk(self, *lines, month="202610", name="uk"):
+        rates = exchange.Rates({("GBP", "202609"): 1.5, ("GBP", "202610"): 1.25})
+        text = "cooalpha,codalpha,comcode,statreg,eligibility,use,perref,statvalue,netmass,suppunit\n" + "".join(
+            f"{origin},{origin},09012100,{regime},{eligible},{use},{month},{value},10,0\n"
+            for origin, regime, eligible, use, value in lines)
+        return store.load_statistics(self.db, "GB-STATS", name, name, uk_statistics.parse(io.BytesIO(text.encode()), rates))
+
     def test_report(self):
         colombian, peruvian = market.report(self.db, "0901")["markets"]
         self.assertEqual((colombian["country"], colombian["per_month"], colombian["room"]), ("CO", 1_000_000, 960_000))
-        self.assertEqual((colombian["home"]["rank"], colombian["home"]["share"], colombian["home"]["price"]), (2, 0.04, 400.0))
-        self.assertEqual((colombian["home"]["duty_rate"], colombian["others_duty"]), (0.1, 0.0))
-        self.assertEqual([s["name"] for s in colombian["suppliers"]], ["SHANGHAI BEANS LTD", "MUMBAI COFFEE LTD"])
+        mine, other = colombian["home"], colombian["origins"][0]
+        self.assertEqual((mine["rank"], mine["share"], mine["price"]), (2, 0.04, 400.0))
+        self.assertEqual((mine["duty_rate"], mine["free"], other["duty_rate"], other["free"]), (0.1, 0.0, 0.0, 1.0))
+        buyers, suppliers = market.companies(self.db, "0901", "CO")
+        self.assertEqual([s["name"] for s in suppliers], ["SHANGHAI BEANS LTD", "MUMBAI COFFEE LTD"])
+        self.assertEqual((buyers[0]["usd"], buyers[0]["home_usd"]), (1_000_000, 40_000))
         self.assertEqual((peruvian["home"]["share"], peruvian["room"]), (1.0, 0.0))
         self.assertAlmostEqual(peruvian["per_month"], 90000 * 30.44 / 7)  # one weekly file
+        self.assertEqual(market.report(self.db, "0901210000")["code"], "090121")
+
+    def test_uk_statistics(self):
+        result = self.add_uk(("IN", 1, "e5", "u30", 600), ("IN", 1, "e5", "u11", 200), ("IN", 2, "e5", "u11", 100),
+                             ("IN", 1, "e1", "u11", 100), ("XS", 1, "e3", "u10", 3000), ("CN", 1, "e1", "u11", "x"))
+        self.assertEqual((result["records"], result["skipped"]), (5, 1))
+        british = next(m for m in market.report(self.db, "0901")["markets"] if m["country"] == "GB")
+        self.assertEqual((british["per_month"], british["origins"][0]["origin"], british["buyers"]), (5000, "RS", 0))
+        self.assertEqual((british["home"]["free"], british["home"]["missed"]), (0.6, 0.25))  # processing owes no duty
+        html = market_pages.market_page(self.db, "0901", "GB")[1]
+        self.assertIn("Where a lower rate was available, 25.0% of Indian goods paid the full rate anyway.", html)
+        self.assertNotIn("names are not published", html)  # it does, in another file
+
+    def test_months_of_statistics_add_up_once(self):
+        self.add_uk(("IN", 1, "e1", "u10", 1000))
+        self.add_uk(("IN", 1, "e1", "u10", 3000), month="202609", name="september")
+        again = self.add_uk(("IN", 1, "e1", "u10", 1000), name="the same month in a yearly file")
+        self.assertEqual(again["status"], "month already loaded")
+        british = next(m for m in market.report(self.db, "0901")["markets"] if m["country"] == "GB")
+        self.assertEqual(british["per_month"], (1000 * 1.25 + 3000 * 1.5) / 2)
+        self.assertEqual(market.periods(self.db)["GB"], ("202609", "202610", 2))
+        with self.assertRaisesRegex(ValueError, "no GBP exchange rate for 202611"):
+            self.add_uk(("IN", 1, "e1", "u10", 1), month="202611", name="november")
+
+    def test_eu_statistics(self):
+        rates = exchange.Rates({("EUR", "202609"): 1.5, ("EUR", "202610"): 1.5})
+        head = "REPORTER,PARTNER,TRADE_TYPE,PRODUCT_NC,FLOW,PERIOD,VALUE_EUR,QUANTITY_KG\r\n"
+        inside = "".join(f"{c},{'FR' if c != 'FR' else 'DE'},I,09012100,1,202609,200,20\r\n" for c in store.EU)
+        outside = ("DE,IN,E,09012100,1,202609,1000,10\r\n" "DE,IN,E,09012900,1,202609,50,0\r\n"
+                   "DE,IN,E,09012100,2,202609,7777,10\r\n"  # an export
+                   "DE,QW,E,09012100,1,202609,100,5\r\n" "DE,IN,E,09XXXXXX,1,202609,5,5\r\n" "DE,IN,E,TOTAL,1,202609,9,9\r\n"
+                   "DE,IN\r\n")
+        rows = lambda text: eu_statistics.parse(io.BytesIO((head + text).encode()), rates)
+        result = store.load_statistics(self.db, "EU-STATS", "eu", "eu", rows(inside + outside))
+        self.assertEqual((result["records"], result["skipped"]), (27 + 3, 1))
+        head_tariff = "REPORTER,PARTNER,PRODUCT,STAT_PROCEDURE,ELIGIBILITY,IMPORT_REGIME,PERIOD,VALUE_EUR\r\n"
+        taxed = ("DE,IN,09012100,1,E2,U21,202609,600\r\n" "DE,IN,09012100,1,E2,U11,202609,200\r\n"
+                 "DE,IN,09012100,1,E1,U10,202609,200\r\n" "DE,IN,09012100,1,_Z,_Z,202609,50\r\n")
+        store.load_statistics(self.db, "EU-TARIFF", "t", "t", eu_statistics.parse_tariff(io.BytesIO((head_tariff + taxed).encode()), rates))
+        german = next(m for m in market.report(self.db, "090121")["markets"] if m["country"] == "DE")
+        self.assertEqual([(o["origin"], o["usd"]) for o in german["origins"]], [("IN", 1500), ("FR", 300), ("", 150)])
+        self.assertEqual((german["home"]["price"], german["home"]["free"], german["home"]["missed"]), (150, 0.2, 0.25))
+        self.assertEqual(market.periods(self.db)["DE"], ("202609", "202609", 1))
+        html = market_pages.market_page(self.db, "090121", "DE")[1]
+        for text in ("names are not published", "Number 2, sent from there", "may be made elsewhere"):
+            self.assertIn(text, html)
+        with self.assertRaisesRegex(ValueError, "still missing for .*FR"):  # the newest file comes without trade inside the EU
+            store.load_statistics(self.db, "EU-STATS", "new", "new", rows(outside.replace("202609", "202610")))
+        german = next(m for m in market.report(self.db, "090121")["markets"] if m["country"] == "DE")
+        self.assertEqual(german["home"]["usd"], 1500)  # nothing of the refused file was kept
+
+    def test_long_lists_of_markets_are_shortened(self):
+        markets = [{"country": c, "per_month": 9.0, "room": 9.0, "home": None, "buyers": 0} for c in store.EU]
+        short = market_pages.markets_table(markets, "0901", markets[20], False)
+        self.assertEqual(short.count("<tr>"), 1 + 10 + 1)  # headings, the first ten and the chosen country
+        self.assertIn("Show all 27 countries", short)
+        everything = market_pages.markets_table(markets, "0901", markets[20], True)
+        self.assertEqual((everything.count("<tr>"), "Show all" in everything), (28, False))
+
+    def test_ideas_need_more_proof_when_many_countries_are_loaded(self):
+        self.assertEqual([market.proof_needed(n) for n in (3, 31)], [1, 3])
+
+    def test_importer_lists_do_not_disturb_statistics(self):
+        self.add_uk(("IN", 1, "e1", "u10", 1000))
+        store.load(self.db, "GB", "names", "names", uk.parse(io.BytesIO(UK)))
+        british = next(m for m in market.report(self.db, "0901")["markets"] if m["country"] == "GB")
+        self.assertEqual((british["per_month"], british["buyers"]), (1250, 2))
+        self.assertEqual([c["country"] for c in store.coverage(self.db)], ["CO", "GB", "PE"])
 
     def test_ideas_need_a_big_market_and_proof_elsewhere(self):
         found = market.ideas(self.db, "CO")
-        self.assertEqual([(i["code"], i["proven"]["country"], i["home_duty"]) for i in found], [("090121", "PE", 0.1)])
+        self.assertEqual([(i["code"], [p["country"] for p in i["proven"]]) for i in found], [("090121", ["PE"])])
         self.assertEqual(market.ideas(self.db, "PE"), [])
 
     def test_reloading_keeps_totals_right(self):
         store.load(self.db, "PE", "pe2", "pe2", peru.parse(io.BytesIO(dbf(COLUMNS, [ROW[:2] + ["000009"] + ROW[3:]]))))
-        total = self.db.execute("SELECT SUM(fob_usd) FROM flows WHERE country='PE'").fetchone()[0]
+        total = self.db.execute("SELECT SUM(usd) FROM trade WHERE country='PE'").fetchone()[0]
         self.assertEqual(total, 91500.5)
 
     def test_product_search(self):
@@ -436,15 +547,18 @@ class Market(Base):
     def test_pages(self):
         status, html = market_pages.market_page(self.db, "0901")
         self.assertEqual(status, 200)
-        for text in ("India is number 2 with 4.0%, behind China (96.0%).", "India is the largest source with 100.0%.",
-                     "Indian goods paid 10.0% duty; goods from China paid 0%.", "SHANGHAI BEANS LTD", "Before you ship"):
+        for text in ("India is number 2 with 4.0%, behind China (96.0%).", "SHANGHAI BEANS LTD", "Before you ship",
+                     "Indian goods paid 10.0% duty; goods from China paid 0%.", 'country=CO#detail" aria-current=true'):
             self.assertIn(text, html)
+        peruvian = market_pages.market_page(self.db, "0901210000", "PE")[1]
+        for text in ("India is the largest source with 100.0%.", "Only the first 6 digits", 'country=PE#detail" aria-current=true'):
+            self.assertIn(text, peruvian)
         self.assertIn('href="/?q=090121"', market_pages.market_page(self.db, "coffee")[1])
         self.assertIn("No product found", market_pages.market_page(self.db, "zzz")[1])
         self.assertEqual(market_pages.market_page(self.db, "09")[0], 400)
         self.assertIn("&lt;b&gt;x", market_pages.market_page(self.db, "<b>x")[1])
         self.assertNotIn("<b>x", market_pages.market_page(self.db, "<b>x")[1])
-        self.assertIn("Peru, 100.0% of its imports", market_pages.ideas_page(self.db, "CO")[1])
+        self.assertIn("Peru, 100.0% of its imports</td>", market_pages.ideas_page(self.db, "CO")[1])
 
 
 class NewCountriesOnThePage(Base):
@@ -453,7 +567,7 @@ class NewCountriesOnThePage(Base):
         store.load(self.db, "AR", "ar", "ar1", argentina.parse(io.BytesIO(AR)))
         status, html = web.page(self.db, "0901", "", "", 0)
         self.assertEqual(status, 200)
-        self.assertIn("<td>MUMBAI COFFEE LTD</td>", html)
+        self.assertIn(">MUMBAI COFFEE LTD</td>", html)
         self.assertNotIn("No UK address", html)
         header, *rows = web.export(self.db, "0901", "CO", "").splitlines()
         self.assertIn("top_suppliers", header)
@@ -461,6 +575,20 @@ class NewCountriesOnThePage(Base):
 
 
 class CommandLine(Base):
+    def test_seven_zip_load_with_since(self):
+        (self.dir / "exchange_rates.csv").write_text("currency,month,usd\nEUR,202608,1\nEUR,202609,1\n")
+        head = "REPORTER,PARTNER,PRODUCT,STAT_PROCEDURE,ELIGIBILITY,IMPORT_REGIME,PERIOD,VALUE_EUR\r\n"
+        for month in ("202608", "202609"):
+            (self.dir / f"tariff_{month}.7z").write_bytes(
+                seven_zip(f"tariff_{month}.dat", (head + f"DE,IN,09012100,1,E1,U10,{month},5\r\n").encode()))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main(["--db", str(self.dir / "s.sqlite"), "load", "EU-TARIFF", "--since", "202609",
+                         *map(str, sorted(self.dir.glob("tariff_*.7z")))])
+        self.assertEqual(code, 0)
+        self.assertIn("tariff_202608.dat: left out, before 202609", out.getvalue())
+        self.assertIn("tariff_202609.dat: loaded, 1 records", out.getvalue())
+
     def test_zip_load_then_search(self):
         path = self.dir / "importers.zip"
         with zipfile.ZipFile(path, "w") as archive:

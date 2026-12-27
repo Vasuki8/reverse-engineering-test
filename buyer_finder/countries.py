@@ -39,7 +39,7 @@ ARGENTINA = _table(
     "431VA 435CY 436TR 438DE 439BY 440EE 441LV 442LT 443MD 444RU 445UA 446BA 447HR 448SK 449SI 450MK 451CZ "
     "453ME 454RS 501AU 503NR 504NZ 505VU 506WS 512FJ 513PG 514KI 515FM 516PW 517TV 518SB 519TO 520MH 521MP ")
 
-NAMES = dict(item.strip().split(" ", 1) for item in (
+NAMES = {"XC": "Ceuta", "XK": "Kosovo", "XL": "Melilla"} | dict(item.strip().split(" ", 1) for item in (
     "AD Andorra; AE United Arab Emirates; AF Afghanistan; AG Antigua and Barbuda; AI Anguilla; AL Albania; AM "
     "Armenia; AO Angola; AQ Antarctica; AR Argentina; AS American Samoa; AT Austria; AU Australia; AW Aruba; "
     "AX Åland Islands; AZ Azerbaijan; BA Bosnia and Herzegovina; BB Barbados; BD Bangladesh; BE Belgium; BF "
@@ -76,3 +76,5 @@ NAMES = dict(item.strip().split(" ", 1) for item in (
     "United States; UY Uruguay; UZ Uzbekistan; VA Vatican City; VC Saint Vincent and the Grenadines; VE "
     "Venezuela; VG British Virgin Islands; VI US Virgin Islands; VN Vietnam; VU Vanuatu; WF Wallis and "
     "Futuna; WS Samoa; YE Yemen; YT Mayotte; ZA South Africa; ZM Zambia; ZW Zimbabwe ").split(";"))
+
+EU = tuple("AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split())

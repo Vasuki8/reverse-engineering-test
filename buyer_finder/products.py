@@ -31,12 +31,12 @@ def find(db, words, limit=30):
     wanted = [EVERYDAY.get(w, w) for w in wanted]
     if not wanted:
         return []
-    traded = dict(db.execute("SELECT hs6, SUM(fob_usd) FROM flows GROUP BY hs6").fetchall())
+    traded = dict(db.execute("SELECT hs6, SUM(usd) FROM trade GROUP BY hs6 HAVING SUM(usd) > 0").fetchall())
     found = []
     for code, text in table().items():
         # Words inside "(excl. ...)" describe what the code does not cover.
         full = re.sub(r"\(excl\..*?(\)|$)", "", f"{text} {table().get(code[:4], '')}".lower())
         if len(code) == 6 and code in traded and all(re.search(rf"\b{re.escape(w)}", full) for w in wanted):
-            found.append({"code": code, "product": text, "fob_usd": traded[code] or 0})
-    found.sort(key=lambda r: -r["fob_usd"])
+            found.append({"code": code, "product": text, "usd": traded[code]})
+    found.sort(key=lambda r: -r["usd"])
     return found[:limit]

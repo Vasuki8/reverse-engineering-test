@@ -148,11 +148,22 @@ India's government already gives away much of what such a platform would show. *
 | Who buys, and who competes? | Neither portal was seen to name buyers | Importers from all three countries, and foreign suppliers from Colombia *(file checked)* |
 | What paperwork? | [DGFT](https://www.dgft.gov.in) issues the mandatory Importer-Exporter Code *[Documented]* | Links are enough at first |
 
-**A true world ranking needs open or licensed statistics.** UN Comtrade needs a licence to share 100,000 or more records ([terms](https://uncomtrade.org/docs/re-dissemination-of-data/)). WTO tariff data is for non-commercial use, according to search extracts ([terms](https://ttd.wto.org/docs/Terms_of_Use_WTO_Tariff_and_Trade_Data.pdf)†). Eurostat and the UK allow commercial reuse, so they are the safer base.
+**A true world ranking needs open or licensed statistics.** UN Comtrade needs a licence to share 100,000 or more records ([terms](https://uncomtrade.org/docs/re-dissemination-of-data/)). WTO tariff data is for non-commercial use, according to search extracts ([terms](https://ttd.wto.org/docs/Terms_of_Use_WTO_Tariff_and_Trade_Data.pdf)†). Eurostat and the UK allow commercial reuse, so they are the safer base, and the prototype now uses both. Eurostat makes one exception that matters here: Austria's own 8-digit figures may not be sold ([terms](https://ec.europa.eu/eurostat/help/copyright-notice), read directly).
+
+**Unclaimed lower duties look like a service worth selling** *[Inference]*. The UK and EU files show when goods paid the full rate although a lower one existed *(file checked)*:
+
+| Indian goods, 2026 | Lower rate available | Paid the full rate anyway |
+|---|---|---|
+| UK, August to October | $1.63 billion | $518 million (32%), led by gold and silver jewellery and electric cars. It fell from 37% in August to 28% in October |
+| EU, July to September | $3.55 billion | $394 million (11%), led by clothing, footwear and bags |
+
+Some of these goods may not have met the origin rules or may have exceeded a quota, so the avoidable part is smaller.
+
+**The EU figures will date quickly.** India and the EU reportedly [signed a trade agreement on 16 December 2026](https://particle.news/story/india-and-eu-sign-free-trade-agreement-to-open-twobillionperson-market)†. Parliament is expected to vote in April or May 2027, with a start [around 1 June](https://www.aninews.in/news/world/europe/eu-parliament-likely-to-vote-on-india-eu-fta-in-april-may-2027-eu-official-says-agreement-may-come-into-force-on-june-120261215142956/)†. Other reports give dates from March.
 
 **Named Indian companies stay out** because of Section 135AA, above. Indian importers can still be served with suppliers named in other countries' files.
 
-The first version of this is in `buyer_finder/`.
+A working version is in `buyer_finder/`. It compares 31 countries: the 27 EU members, the UK, Argentina, Colombia and Peru.
 
 ## Start free, and pay only for names or history
 

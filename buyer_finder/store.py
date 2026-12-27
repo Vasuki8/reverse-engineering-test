@@ -3,27 +3,38 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
+from .countries import EU
+
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS sources(
-  id INTEGER PRIMARY KEY, country TEXT NOT NULL, filename TEXT NOT NULL,
+CREATE TABLE sources(
+  id INTEGER PRIMARY KEY, dataset TEXT NOT NULL, filename TEXT NOT NULL,
   sha256 TEXT NOT NULL UNIQUE, loaded_at TEXT NOT NULL, first_month TEXT, last_month TEXT,
   records INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS importers(
+CREATE TABLE importers(
   id INTEGER PRIMARY KEY, country TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL,
   tax_id TEXT, address TEXT, postcode TEXT, UNIQUE(country, key));
 -- One row per importer, code and month in the UK; per customs line elsewhere.
 -- The key starts with hs, so a search reads one contiguous part of the table.
-CREATE TABLE IF NOT EXISTS records(
+CREATE TABLE records(
   hs TEXT NOT NULL, importer_id INTEGER NOT NULL REFERENCES importers(id), month TEXT NOT NULL,
   line TEXT NOT NULL, origin TEXT, goods TEXT, fob_usd REAL, net_kg REAL, supplier TEXT,
   cif_usd REAL, duty_usd REAL, vat_usd REAL,
   PRIMARY KEY(hs, importer_id, month, line)) WITHOUT ROWID;
--- Totals by 6-digit code and origin, rebuilt after each load. Only for countries that publish values.
-CREATE TABLE IF NOT EXISTS flows(
-  country TEXT NOT NULL, hs6 TEXT NOT NULL, origin TEXT NOT NULL, fob_usd REAL, net_kg REAL, priced_usd REAL,
-  duty_usd REAL, dutied_usd REAL, PRIMARY KEY(country, hs6, origin)) WITHOUT ROWID;
+-- Totals by 6-digit code and origin: added up from records for AR, CO and PE, from national statistics elsewhere.
+-- known_usd: goods whose tariff treatment is known. free_usd: of those, goods that entered duty-free.
+-- lower_usd: goods for which a lower rate than the full one was available. missed_usd: of those, goods that paid the full rate.
+CREATE TABLE trade(
+  hs6 TEXT NOT NULL, country TEXT NOT NULL, origin TEXT NOT NULL, usd REAL NOT NULL, net_kg REAL, priced_usd REAL,
+  duty_usd REAL, dutied_usd REAL, vat_usd REAL, known_usd REAL, free_usd REAL, lower_usd REAL, missed_usd REAL,
+  PRIMARY KEY(hs6, country, origin)) WITHOUT ROWID;
 """
+VERSION = 2  # raise this when SCHEMA changes
+# Countries whose files name importers. All but the UK also give each shipment's value.
 COUNTRIES = {"AR": "Argentina", "CO": "Colombia", "PE": "Peru", "GB": "United Kingdom"}
+VALUED = ("AR", "CO", "PE")
+# National statistics: totals without company names. Each file covers one month.
+# EU-TARIFF only adds how the goods in EU-STATS were taxed.
+STATISTICS = {"EU-STATS": EU, "EU-TARIFF": (), "GB-STATS": ("GB",)}
 
 
 class CodeError(ValueError):
@@ -33,11 +44,12 @@ class CodeError(ValueError):
 def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
-    db.executescript(SCHEMA)
-    present = {r["name"] for r in db.execute("PRAGMA table_info(records)")}
-    for column, kind in (("supplier", "TEXT"), ("cif_usd", "REAL"), ("duty_usd", "REAL"), ("vat_usd", "REAL")):
-        if column not in present:
-            db.execute(f"ALTER TABLE records ADD COLUMN {column} {kind}")  # database made by an earlier version
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version != VERSION:
+        if db.execute("SELECT 1 FROM sqlite_master").fetchone():
+            db.close()
+            raise ValueError(f"{path} was made by another version of this program. Load the downloaded files into a new database")
+        db.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {VERSION}; COMMIT;")
     return db
 
 
@@ -66,10 +78,8 @@ def load(db, country, filename, digest, rows):
     Loading the same file twice does nothing, and a record that appears in two
     overlapping files is stored once. All or nothing: an error undoes the file.
     """
-    if db.execute("SELECT 1 FROM sources WHERE sha256=?", (digest,)).fetchone():
+    if _already_loaded(db, country, filename, digest):
         return {"file": filename, "status": "already loaded", "records": 0, "skipped": 0}
-    if db.execute("SELECT 1 FROM sources WHERE country=? AND filename=?", (country, filename)).fetchone():
-        raise ValueError(f"{filename}: an earlier version of this file is loaded. Start a new database to use the revised one")
     ids = {r["key"]: r["id"] for r in db.execute("SELECT key,id FROM importers WHERE country=?", (country,))}
     db.execute("PRAGMA cache_size = -200000")  # 200 MB while loading
     records = skipped = 0
@@ -103,26 +113,92 @@ def load(db, country, filename, digest, rows):
         records += flush()
         if not months:
             raise ValueError(f"{filename}: no usable records, so the format may have changed")
-        db.execute("INSERT INTO sources(country,filename,sha256,loaded_at,first_month,last_month,records,skipped) "
-                   "VALUES(?,?,?,?,?,?,?,?)",
-                   (country, filename, digest, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    min(months), max(months), records, skipped))
-        db.execute("DELETE FROM flows WHERE country=?", (country,))
-        db.execute("""INSERT INTO flows SELECT i.country, substr(r.hs, 1, 6), COALESCE(r.origin, ''), SUM(r.fob_usd),
-                      SUM(CASE WHEN r.net_kg > 0 THEN r.net_kg END), SUM(CASE WHEN r.net_kg > 0 THEN r.fob_usd END),
-                      SUM(r.duty_usd), SUM(CASE WHEN r.duty_usd IS NOT NULL THEN COALESCE(r.cif_usd, r.fob_usd) END)
-                      FROM records r CROSS JOIN importers i ON i.id = r.importer_id
-                      WHERE i.country = ? AND r.fob_usd IS NOT NULL GROUP BY 1, 2, 3""", (country,))
+        _log(db, country, filename, digest, months, records, skipped)
+        if country in VALUED:
+            db.execute("DELETE FROM trade WHERE country=?", (country,))
+            # CROSS JOIN makes SQLite read the records once, in order, instead of once per importer.
+            db.execute("""INSERT INTO trade(hs6, country, origin, usd, net_kg, priced_usd, duty_usd, dutied_usd, vat_usd,
+                                            known_usd, free_usd)
+                          SELECT substr(r.hs, 1, 6), i.country, COALESCE(r.origin, ''), SUM(r.fob_usd),
+                          SUM(CASE WHEN r.net_kg > 0 THEN r.net_kg END), SUM(CASE WHEN r.net_kg > 0 THEN r.fob_usd END),
+                          SUM(r.duty_usd), SUM(CASE WHEN r.duty_usd IS NOT NULL THEN COALESCE(r.cif_usd, r.fob_usd) END),
+                          SUM(r.vat_usd), SUM(CASE WHEN r.duty_usd IS NOT NULL THEN r.fob_usd END),
+                          SUM(CASE WHEN r.duty_usd < 0.01 THEN r.fob_usd WHEN r.duty_usd IS NOT NULL THEN 0 END)
+                          FROM records r CROSS JOIN importers i ON i.id = r.importer_id
+                          WHERE i.country = ? AND r.fob_usd IS NOT NULL GROUP BY 1, 2, 3""", (country,))
     return {"file": filename, "status": "loaded", "records": records, "skipped": skipped}
 
 
+def load_statistics(db, dataset, filename, digest, rows, since=""):
+    """Add one month of national statistics to the totals. See uk_statistics.parse for what a row holds.
+
+    A month that is already loaded is skipped, because yearly files repeat the monthly ones.
+    """
+    def result(status, records=0, skipped=0):
+        return {"file": filename, "status": status, "records": records, "skipped": skipped}
+
+    def flush():
+        db.executemany(
+            f"""INSERT INTO trade(hs6, country, origin, {", ".join(columns)}) VALUES(?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT DO UPDATE SET {", ".join(f"{c} = COALESCE({c}, 0) + excluded.{c}" for c in columns)}""",
+            ((*key, *totals[key]) for key in sorted(totals)))
+        totals.clear()
+
+    if _already_loaded(db, dataset, filename, digest):
+        return result("already loaded")
+    columns = ("usd", "net_kg", "priced_usd", "known_usd", "free_usd", "lower_usd", "missed_usd")
+    totals, loading, records, skipped = {}, None, 0, 0
+    db.execute("PRAGMA cache_size = -200000")  # 200 MB while loading
+    with db:
+        for row in rows:
+            if row is None:
+                skipped += 1
+                continue
+            country, code, origin, month, *amounts = row
+            if month != loading:
+                if loading:
+                    raise ValueError(f"{filename}: holds more than one month, so the format may have changed")
+                loading = month
+                if month < since:
+                    return result(f"left out, before {since}")
+                if db.execute("SELECT 1 FROM sources WHERE dataset=? AND first_month=?", (dataset, month)).fetchone():
+                    return result("month already loaded")
+            records += 1
+            total = totals.setdefault((code, country, origin), amounts)
+            if total is not amounts:
+                for n, amount in enumerate(amounts):
+                    total[n] += amount
+            elif len(totals) > 300_000:
+                flush()
+        if not loading:
+            raise ValueError(f"{filename}: no usable records, so the format may have changed")
+        flush()
+        _log(db, dataset, filename, digest, [loading], records, skipped)
+    return result("loaded", records, skipped)
+
+
+def _already_loaded(db, dataset, filename, digest):
+    if db.execute("SELECT 1 FROM sources WHERE sha256=?", (digest,)).fetchone():
+        return True
+    if db.execute("SELECT 1 FROM sources WHERE dataset=? AND filename=?", (dataset, filename)).fetchone():
+        raise ValueError(f"{filename}: an earlier version of this file is loaded. Start a new database to use the revised one")
+    return False
+
+
+def _log(db, dataset, filename, digest, months, records, skipped):
+    db.execute("INSERT INTO sources(dataset,filename,sha256,loaded_at,first_month,last_month,records,skipped) "
+               "VALUES(?,?,?,?,?,?,?,?)",
+               (dataset, filename, digest, datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                min(months), max(months), records, skipped))
+
+
 def loaded_months(db):
-    """How many months of files are loaded for each country."""
+    """How many months of files are loaded for each dataset."""
     months = {}
-    for country, first, last in db.execute("SELECT country, first_month, last_month FROM sources"):
+    for dataset, first, last in db.execute("SELECT dataset, first_month, last_month FROM sources"):
         first, last = (int(m[:4]) * 12 + int(m[4:]) for m in (first, last))
-        months.setdefault(country, set()).update(range(first, last + 1))
-    return {country: len(found) for country, found in months.items()}
+        months.setdefault(dataset, set()).update(range(first, last + 1))
+    return {dataset: len(found) for dataset, found in months.items()}
 
 
 def search(db, code, country=None, origin=None, limit=50, offset=0):
@@ -170,8 +246,8 @@ def search(db, code, country=None, origin=None, limit=50, offset=0):
 
 
 def coverage(db):
-    """What is loaded, from the load log, so it stays fast on a large database."""
+    """Which countries' importer lists are loaded, from the load log, so it stays fast on a large database."""
     counts = dict(db.execute("SELECT country, COUNT(*) FROM importers GROUP BY country").fetchall())
-    return [{**dict(r), "importers": counts.get(r["country"], 0)} for r in db.execute(
-        """SELECT country, COUNT(*) files, SUM(records) records, MIN(first_month) first_month,
-                  MAX(last_month) last_month FROM sources GROUP BY country ORDER BY country""")]
+    return [{**dict(r), "importers": counts[r["country"]]} for r in db.execute(
+        """SELECT dataset country, COUNT(*) files, SUM(records) records, MIN(first_month) first_month,
+                  MAX(last_month) last_month FROM sources GROUP BY dataset ORDER BY dataset""") if r["country"] in COUNTRIES]

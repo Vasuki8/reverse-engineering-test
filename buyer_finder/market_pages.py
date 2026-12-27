@@ -144,7 +144,7 @@ price and duty goods really paid.</p>
 {f'<p id="problem" class="error" role="alert">{escape(error)}</p>' if error else ''}{output}
 <p class="muted">Loaded: {loaded}. This compares only those countries, not the whole world. Values for the UK and EU countries
 include freight and insurance; the others do not. Prices are averages of all goods under the code, so compare them only for
-similar goods. Argentina's files give no weights, so it has no prices. Only Colombia's name suppliers. The
+similar goods. Goods a country made itself and took back are left out. Argentina's files give no weights, so it has no prices. Only Colombia's name suppliers. The
 country is where goods were made, but for trade between EU countries it is where they were sent from: such goods can be made in
 India, and can be counted again in the country they go to next. Product names and UK figures: HMRC, Open Government
 Licence v3.0. EU figures and exchange rates: Eurostat, converted to dollars and added up by this program; Eurostat is not

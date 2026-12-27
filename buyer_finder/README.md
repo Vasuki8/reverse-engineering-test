@@ -88,6 +88,7 @@ Values are converted to US dollars with Eurostat's monthly average rates, saved 
   slightly smaller. The loaded months also differ by source; the page lists them.
 - EU countries buy from each other. Those goods may be made in India, which understates India's share, and can be
   counted again in the country they go to next, which overstates the market.
+- Goods a country made itself and took back are left out of its market.
 - "Paid the full rate anyway" means a lower rate existed for that product and origin, and was not used. The goods may
   not have met the origin rules, or a quota may have been full, so not all of it was avoidable.
 - Two or three months are loaded at a time, so one large order or a seasonal product can distort a monthly average.

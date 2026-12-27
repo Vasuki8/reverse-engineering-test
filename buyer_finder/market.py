@@ -4,6 +4,7 @@ Argentina, Colombia and Peru are added up from customs files that list shipments
 come from national statistics, valued with freight and insurance, which say how goods were treated but not the duty paid.
 Duty is what customs charged, as a share of the goods' value including freight and insurance (in Argentina, whose files do
 not give that value, before freight). It already reflects trade agreements and exemptions.
+Goods a country made itself and took back are left out, because they are not a market for anyone else.
 """
 from . import store
 
@@ -49,7 +50,7 @@ def report(db, code, home=HOME):
     if len(code) < 4:
         raise store.CodeError("Use at least 4 digits for a market report")
     span, covered, markets = (code, code + ":"), periods(db), {}
-    for r in db.execute(f"SELECT country, origin, {SUMS} FROM trade WHERE hs6 >= ? AND hs6 < ? "
+    for r in db.execute(f"SELECT country, origin, {SUMS} FROM trade WHERE hs6 >= ? AND hs6 < ? AND origin != country "
                         "GROUP BY country, origin HAVING SUM(usd) > 0 ORDER BY SUM(usd) DESC", span):
         markets.setdefault(r["country"], []).append({**dict(r), **_rates(r)})
     named = dict(db.execute("""SELECT i.country, COUNT(DISTINCT i.id) FROM records r CROSS JOIN importers i ON i.id = r.importer_id
@@ -86,7 +87,7 @@ def ideas(db, country, home=HOME, limit=40):
     """Products this country buys a lot of, hardly any from home, that home already sells in other loaded countries."""
     covered, totals = periods(db), {}
     for r in db.execute(f"SELECT hs6, country, {SUMS}, SUM(CASE WHEN origin = ? THEN usd ELSE 0 END) home_usd "
-                        "FROM trade GROUP BY hs6, country HAVING SUM(usd) > 0 AND (country = ? OR home_usd >= ? * SUM(usd))",
+                        "FROM trade WHERE origin != country GROUP BY hs6, country HAVING SUM(usd) > 0 AND (country = ? OR home_usd >= ? * SUM(usd))",
                         (home, country, PROVEN_SHARE)):
         months = covered[r["country"]][2]
         totals.setdefault(r["hs6"], {})[r["country"]] = {

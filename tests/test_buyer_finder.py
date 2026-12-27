@@ -462,10 +462,11 @@ class Market(Base):
 
     def test_uk_statistics(self):
         result = self.add_uk(("IN", 1, "e5", "u30", 600), ("IN", 1, "e5", "u11", 200), ("IN", 2, "e5", "u11", 100),
-                             ("IN", 1, "e1", "u11", 100), ("XS", 1, "e3", "u10", 3000), ("CN", 1, "e1", "u11", "x"))
-        self.assertEqual((result["records"], result["skipped"]), (5, 1))
+                             ("IN", 1, "e1", "u11", 100), ("XS", 1, "e3", "u10", 3000),
+                             ("GB", 1, "e1", "u11", 9999), ("CN", 1, "e1", "u11", "x"))
+        self.assertEqual((result["records"], result["skipped"]), (6, 1))
         british = next(m for m in market.report(self.db, "0901")["markets"] if m["country"] == "GB")
-        self.assertEqual((british["per_month"], british["origins"][0]["origin"], british["buyers"]), (5000, "RS", 0))
+        self.assertEqual((british["per_month"], british["origins"][0]["origin"], british["buyers"]), (5000, "RS", 0))  # GB left out
         self.assertEqual((british["home"]["free"], british["home"]["missed"]), (0.6, 0.25))  # processing owes no duty
         html = market_pages.market_page(self.db, "0901", "GB")[1]
         self.assertIn("Where a lower rate was available, 25.0% of Indian goods paid the full rate anyway.", html)

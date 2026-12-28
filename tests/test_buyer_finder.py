@@ -16,8 +16,8 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from buyer_finder import (argentina, colombia, eu_statistics, exchange, fetch, market, market_pages, peru, products, sevenzip,
-                          store, uk, uk_statistics, web)
+from buyer_finder import (argentina, colombia, duties, eu_statistics, exchange, fetch, market, market_pages, peru, products,
+                          sevenzip, store, uk, uk_statistics, web)
 from buyer_finder.__main__ import main
 
 
@@ -363,7 +363,88 @@ class SevenZip(unittest.TestCase):
             sevenzip.open_single(io.BytesIO(seven_zip("a.dat", b"abc" * 9000, crc=1)))[2].read()
 
 
+DUTY_ROWS = ["code,kind,percent,start,end",
+             "0901210010,full,8,2021-01-01,", "0901210090,full,0,2021-01-01,", "0901210010,lower,,2026-07-15,",
+             "0901210010,lower,3,2023-06-19,", "0901210090,lower,3,2023-06-19,",
+             "0901220000,full,8,2021-01-01,", "0901220000,lower,8,2021-01-01,",  # no lower in practice
+             "0902100010,full,5,2021-01-01,", "0902100090,full,6,2021-01-01,", "0902100010,lower,0,2021-01-01,",
+             "0902200000,full,,2021-01-01,", "0902200000,lower,0,2021-01-01,",  # a duty by weight
+             "0903000000,full,6,2021-01-01,2026-09-30", "0903000000,full,4,2026-10-01,", "0903000000,lower,0,2021-01-01,",
+             "6204000000,full,12,2005-01-01,", "6204000000,lower,9.6,2015-01-01,", "6204330000,full,10,2005-01-01,"]
+
+
+class Duties(Base):
+    def setUp(self):
+        super().setUp()
+        for place in ("GB", "EU"):
+            (self.dir / duties.FILE.format(place)).write_text("\n".join(DUTY_ROWS))
+        self.duties = duties.Duties(self.dir)
+
+    def test_rates_of_a_code(self):
+        for code, month, rates in (
+                ("09012100", "202608", (0.08, 0.03)),  # the zero is another product's, and the weight-based lower rate is unknown
+                ("09012200", "202608", None), ("09021000", "202608", None), ("09022000", "202608", None),
+                ("09030000", "202609", (0.06, 0.0)), ("09030000", "202610", (0.04, 0.0)),
+                ("62044200", "202609", (0.12, 0.096)), ("62043310", "202609", (0.1, 0.096)),  # rates set for a larger group
+                ("99999999", "202609", None)):
+            with self.subTest(code=code, month=month):
+                self.assertEqual(self.duties.find("GB", code, month), rates)
+
+    def test_missing_file_is_explained(self):
+        (self.dir / duties.FILE.format("EU")).unlink()
+        with self.assertRaisesRegex(ValueError, "duty_rates_EU.csv is missing. The fetch command"):
+            duties.Duties(self.dir).find("EU", "09012100", "202609")
+
+    def test_british_download(self):
+        head = ("commodity__code,measure__type__id,measure__duty_expression,measure__effective_start_date,measure__effective_end_date,"
+                "measure__geographical_area__id,measure__excluded_geographical_areas__ids\n")
+        answers = {"measure__type__id=103": "0901210000,103,7.50%,2021-01-01,#NA,1011,#NA\n0901210000,103,0%,2021-01-01,#NA,1080,#NA\n",
+                   "area__id=IN": "0901210000,142,0%,2026-07-15,2027-12-31,IN,#NA\n0901210000,122,1%,2026-07-15,#NA,IN,#NA\n",
+                   "area__id=1060": "0901210000,142,2% + 3 GBP / 100 kg,2023-06-19,#NA,1060,#NA\n0902100000,142,1%,2023-06-19,#NA,1060,VN|IN\n"}
+
+        def answer(url, timeout):
+            return io.BytesIO((head + next(text for end, text in answers.items() if url.endswith(end))).encode())
+        with mock.patch("urllib.request.urlopen", answer):
+            duties.download("GB", self.dir)
+        self.assertEqual((self.dir / "duty_rates_GB.csv").read_text().split("\n")[1:-1], [
+            "0901210000,full,7.5,2021-01-01,", "0901210000,lower,0,2026-07-15,2027-12-31", "0901210000,lower,,2023-06-19,"])
+
+    def test_european_download_adds_only_new_months(self):
+        columns = ("Goods code", "Add code", "Order No.", "Start date", "End date", "Origin code", "Meas. type code", "Duty")
+        rows = [dict(zip(columns, row)) for row in (
+            ("6204000000", "", "", "01-01-2005", "", "1011", "103", "12.000 % "), ("6204000000", "", "", "01-01-2015", "31-12-2026", "2020", "142", "9.600 %"),
+            ("6204000000", "", "091111", "01-01-2015", "", "2020", "142", "0.000 %"),  # a quota
+            ("3004000000", "2500", "", "01-01-2005", "", "1011", "103", "0.000 %"),
+            ("6204000000", "", "", "15-10-2026", "", "2020", "142", "1.000 %"), ("6204000000", "", "", "01-01-2015", "", "VN", "142", "0.000 %"))]
+        folders = {duties.EU_LIBRARY: [("2025", "a"), ("2026", "b")], "b": [("09 - September", "x"), ("10 - October", "c")],
+                   "c": [("Duties Export 01-99.xlsx", "x"), ("Duties Import 01-99.xlsx", "d")]}
+
+        def answer(url, timeout):
+            if "/rest/download/d" in url:
+                return io.BytesIO(xlsx(rows, columns))
+            items = next(items for folder, items in folders.items() if f"/spaces/{folder}/" in url)
+            return io.BytesIO(json.dumps({"data": [{"name": name, "id": number} for name, number in items]}).encode())
+        path = self.dir / "duty_rates_EU.csv"
+        path.write_text("code,kind,percent,start,end\n0901210000,full,7.5,2026-09-01,2026-09-01\n")
+        with mock.patch("urllib.request.urlopen", answer):
+            duties.download("EU", self.dir, ["202506", "202609", "202610"])  # the library has nothing before July 2025
+            with self.assertRaisesRegex(ValueError, "0 items called '2027'"):
+                duties.download("EU", self.dir, ["202710"])
+        self.assertEqual(path.read_text().split("\n")[1:-1], [
+            "0901210000,full,7.5,2026-09-01,2026-09-01", "6204000000,full,12,2026-10-01,2026-10-01",
+            "6204000000,lower,9.6,2026-10-01,2026-10-01", "3004000000,full,0,2026-10-01,2026-10-01"])
+
+
 class Fetching(Base):
+    def test_duty_rates_come_with_the_statistics(self):
+        listing = "".join(f'<a href="/files?downfile=comext%2Ftariff_{m}.7z">' for m in (202608, 202609, 202610))
+        with mock.patch.object(fetch.exchange, "download"), mock.patch.object(fetch.duties, "download") as download, mock.patch.object(
+                fetch.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(listing.encode() if "dir=" in url else seven_zip("x.dat", b"x"))):
+            got = list(fetch.fetch("EU-TARIFF", self.dir / "eu", pause=0))
+        self.assertEqual(got[-1], ("duty_rates_EU.csv", "saved"))
+        place, _, months = download.call_args.args
+        self.assertEqual((place, sorted(months)), ("EU", ["202608", "202609"]))
+
     def test_eurostat_files_and_exchange_rates(self):
         listing = "".join(f'<a href="/files?sort=1&amp;downfile=comext%2Ffull_v2_{m}.7z">' for m in (202608, 202609, 202610, 202552))
         rates = {"value": {"0": 0.8, "1": 0.75, "2": 1.2, "3": 1.5}, "dimension": {
@@ -445,7 +526,14 @@ class Market(Base):
         text = "cooalpha,codalpha,comcode,statreg,eligibility,use,perref,statvalue,netmass,suppunit\n" + "".join(
             f"{origin},{origin},09012100,{regime},{eligible},{use},{month},{value},10,0\n"
             for origin, regime, eligible, use, value in lines)
-        return store.load_statistics(self.db, "GB-STATS", name, name, uk_statistics.parse(io.BytesIO(text.encode()), rates))
+        return store.load_statistics(self.db, "GB-STATS", name, name, uk_statistics.parse(io.BytesIO(text.encode()), rates, self.duties()))
+
+    def duties(self):
+        """Coffee: 8% in full. The lower rate is 0% in the UK and 3% in the EU."""
+        for place, lower in (("GB", 0), ("EU", 3)):
+            (self.dir / duties.FILE.format(place)).write_text(
+                f"code,kind,percent,start,end\n0901000000,full,8,2021-01-01,\n0901000000,lower,{lower},2021-01-01,\n")
+        return duties.Duties(self.dir)
 
     def test_report(self):
         colombian, peruvian = market.report(self.db, "0901")["markets"]
@@ -471,6 +559,36 @@ class Market(Base):
         html = market_pages.market_page(self.db, "0901", "GB")[1]
         self.assertIn("Where a lower rate was available, 25.0% of Indian goods paid the full rate anyway.", html)
         self.assertNotIn("names are not published", html)  # it does, in another file
+        self.assertIn('href="/savings?country=GB"', html)
+
+    def test_missed_savings(self):
+        self.assertIn("Nothing to show yet", market_pages.savings_page(self.db)[1])
+        self.add_uk(("IN", 1, "e5", "u30", 600), ("IN", 1, "e5", "u11", 200), ("CN", 1, "e5", "u11", 900), ("IN", 1, "e1", "u11", 70))
+        total, products_ = market.savings(self.db)["GB"]
+        self.assertEqual((total["lower"], total["missed"], total["share"], total["rated"]), (1000, 250, 0.25, 1))
+        self.assertEqual([(p["code"], round(p["extra"], 6)) for p in products_], [("090121", 20)])  # 8% of $250
+        html = market_pages.savings_page(self.db, "GB")[1]
+        for text in ("From 2026-10 to 2026-10, Indian goods worth $1,000 a month could have entered at a lower duty. 25.0% of them, worth $250, paid the full",
+                     "about $20 a month in extra duty", 'href="/?q=090121&amp;country=GB"', "one year from the import date", ">8.0%</td>"):
+            self.assertIn(text, html)
+        self.assertNotIn("may not qualify", html)
+        everywhere = market_pages.savings_page(self.db, "<b>")[1]
+        self.assertIn('href="/savings?country=GB"', everywhere)
+        self.assertNotIn("<b>", everywhere)
+
+    def test_missed_savings_across_the_eu(self):
+        rates = exchange.Rates({("EUR", "202609"): 1.0})
+        text = "REPORTER,PARTNER,PRODUCT,STAT_PROCEDURE,ELIGIBILITY,IMPORT_REGIME,PERIOD,VALUE_EUR\r\n" + "".join(
+            f"{country},IN,{code},1,E2,U11,202609,{value}\r\n" for country, code, value in (
+                ("DE", "09012100", 100), ("FR", "09012100", 300), ("FR", "12345678", 1000)))
+        store.load_statistics(self.db, "EU-TARIFF", "t", "t", eu_statistics.parse_tariff(io.BytesIO(text.encode()), rates, self.duties()))
+        found = market.savings(self.db)
+        self.assertEqual({place: round(total["extra"], 6) for place, (total, _) in found.items()}, {"DE": 5, "FR": 15, "EU": 20})
+        self.assertEqual([(p["code"], p["extra"] is None) for p in found["FR"][1]], [("090121", False), ("123456", True)])
+        self.assertAlmostEqual(found["EU"][0]["rated"], 400 / 1400)
+        html = market_pages.savings_page(self.db, "EU")[1]
+        for text in ("All EU countries</h2>", "known for 28.6% of these goods", "GSP scheme", "may not qualify", 'href="/?q=090121"'):
+            self.assertIn(text, html)
 
     def test_months_of_statistics_add_up_once(self):
         self.add_uk(("IN", 1, "e1", "u10", 1000))
@@ -497,7 +615,8 @@ class Market(Base):
         head_tariff = "REPORTER,PARTNER,PRODUCT,STAT_PROCEDURE,ELIGIBILITY,IMPORT_REGIME,PERIOD,VALUE_EUR\r\n"
         taxed = ("DE,IN,09012100,1,E2,U21,202609,600\r\n" "DE,IN,09012100,1,E2,U11,202609,200\r\n"
                  "DE,IN,09012100,1,E1,U10,202609,200\r\n" "DE,IN,09012100,1,_Z,_Z,202609,50\r\n")
-        store.load_statistics(self.db, "EU-TARIFF", "t", "t", eu_statistics.parse_tariff(io.BytesIO((head_tariff + taxed).encode()), rates))
+        store.load_statistics(self.db, "EU-TARIFF", "t", "t", eu_statistics.parse_tariff(
+            io.BytesIO((head_tariff + taxed).encode()), rates, self.duties()))
         german = next(m for m in market.report(self.db, "090121")["markets"] if m["country"] == "DE")
         self.assertEqual([(o["origin"], o["usd"]) for o in german["origins"]], [("IN", 1500), ("FR", 300), ("", 150)])
         self.assertEqual((german["home"]["price"], german["home"]["free"], german["home"]["missed"]), (150, 0.2, 0.25))

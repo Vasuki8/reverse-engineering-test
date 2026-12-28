@@ -7,6 +7,7 @@ Colombia and Peru, and import statistics for the UK and the 27 EU countries. Pyt
 |---|---|
 | **Where to sell** (`/`) | For a product name or HS code: how much each country imports, India's share and rank, the other source countries, average price per kg, and how much entered duty-free. Argentina, Colombia and Peru also show the duty and VAT charged and the largest buyers; Colombia also names foreign suppliers |
 | **What to sell** (`/ideas`) | Products a country imports in quantity but hardly from India, although India already sells them to other loaded countries (at least three when ten or more are loaded) |
+| **Missed duty savings** (`/savings`) | For the UK, each EU country and the EU as a whole: the Indian products that paid the full duty although a lower rate existed, both rates, and about how much extra duty that cost |
 | **Who buys** (`/buyers`) | Every company importing a product, with CSV download. Argentina, Colombia, Peru and the UK only |
 
 Importers can use the supplier list on "Where to sell" to find companies abroad that already export a product.
@@ -16,9 +17,9 @@ python -m buyer_finder fetch CO              # newest month, about 300 MB
 python -m buyer_finder fetch AR --latest 3   # newest three months, about 150 MB each
 python -m buyer_finder fetch PE              # all weekly files still online, about 20 MB each
 python -m buyer_finder fetch GB              # newest month of UK importers' names, about 5 MB
-python -m buyer_finder fetch GB-STATS        # UK import values, this year so far, about 20 MB
+python -m buyer_finder fetch GB-STATS        # UK import values, this year so far, about 20 MB, and duty rates
 python -m buyer_finder fetch EU-STATS        # EU import values, newest three complete months, about 45 MB each
-python -m buyer_finder fetch EU-TARIFF       # how those EU imports were taxed, about 8 MB each
+python -m buyer_finder fetch EU-TARIFF       # how those EU imports were taxed, about 8 MB each, and duty rates
 python -m buyer_finder load CO data/files/*_Importaciones_*.zip
 python -m buyer_finder load AR data/files/20*.zip
 python -m buyer_finder load PE data/files/ma*.zip
@@ -32,7 +33,8 @@ python -m unittest                           # tests
 ```
 
 Loading takes up to 40 seconds for each Argentine, Colombian or EU month. **A database made by an earlier version is
-refused:** load the files you saved into a new one.
+refused:** load the files you saved into a new one. If you saved them before duty rates were added, run `fetch GB-STATS`
+and `fetch EU-TARIFF` once more first. That adds the rates and keeps the files you have.
 
 `--since` leaves out earlier months. For the UK, start at August 2026: the UK-India trade agreement took effect in
 July 2026, so earlier months show duties that no longer apply. Load the same months for `EU-STATS` and `EU-TARIFF`.
@@ -56,6 +58,32 @@ These give totals by product and country, without company names.
 | Reuse | Open Government Licence v3.0 | [Commercial reuse allowed](https://ec.europa.eu/eurostat/help/copyright-notice) with the source named, changes stated and a disclaimer. **Exception: Austria's 8-digit figures may not be sold.** Only 6-digit totals are stored here |
 
 Values are converted to US dollars with Eurostat's monthly average rates, saved as `exchange_rates.csv` next to the files.
+
+## Lower duty rates and missed savings
+
+| | United Kingdom | European Union |
+|---|---|---|
+| Duty rates | [Tariffs to trade with the UK](https://data.api.trade.gov.uk/), Department for Business and Trade | [Duties Import 01-99](https://circabc.europa.eu/ui/group/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b/library/64db9d0f-e7c9-4084-afe9-f47e70e53c10), the European Commission's monthly copy of TARIC |
+| Lower rates open to India | The trade agreement (since 15 July 2026) and the Developing Countries Trading Scheme (until 14 July 2028). The lower of the two is used | The general GSP rates |
+| Months with rates | Only rates still in force can be downloaded, so load recent months soon | From July 2025, one file for each month |
+| Reuse | Open Government Licence v3.0 | No licence was found with the files. Confirm before charging money |
+
+`fetch` saves the rates as `duty_rates_GB.csv` and `duty_rates_EU.csv` next to the statistics.
+
+**Extra duty = value that paid the full rate × (full rate − lower rate)**, worked out at 8 digits and stored at 6.
+
+- The rates are those on the first of each month. The files gave one clear percentage for 99.6% of the UK value and 96.9%
+  of the EU value. The rest, such as duties by weight, is left out of the extra duty.
+- It is an upper limit. Goods that failed the origin rules or missed a quota could not have paid less. "May not qualify"
+  marks products where at least 95% paid the full rate. That is a guess, not something the files say.
+- The duty is worked out on the statistical value, which can differ slightly from the value customs used.
+- Checked: every stored amount equals a separate count of the raw files (45,480 values), and the rates for four EU products
+  equal the Commission's own [TARIC lookup](https://ec.europa.eu/taxation_customs/dds2/taric/) for India on 30 September 2026.
+- The advice on claiming rests on search extracts of official pages that could not be opened from the build container:
+  [UK preference guidance](https://www.gov.uk/guidance/import-and-export-goods-using-preference-agreements), the
+  [UK-India rules of origin](https://assets.publishing.service.gov.uk/media/687e58acae8555bab409a070/uk_india_ceta_chapter_3_rules_of_origin.pdf)
+  (refunds), the [UK notice on India leaving the older scheme](https://www.gov.uk/government/publications/country-graduation-from-the-developing-countries-trading-scheme-india/country-graduation-from-the-developing-countries-trading-scheme-india)
+  and the [EU's REX guidance](https://taxation-customs.ec.europa.eu/document/download/e52c2675-8de0-4794-b8c3-c4fd45c592e5_en?filename=Registered+Exporter+System+%28REX%29+-+Guidance+document.doc.pdf).
 
 ## What the customs files give
 

@@ -7,8 +7,8 @@ not give that value, before freight). It already reflects trade agreements and e
 Goods a country made itself and took back are left out, because they are not a market for anyone else.
 """
 from . import store
+from .countries import EU, HOME
 
-HOME = "IN"
 # Product ideas: a market worth at least this much a month, where the home country has next to nothing...
 MARKET_MIN, SHARE_HERE_MAX = 100_000, 0.05
 # ...although it already sells the same product in other loaded countries.
@@ -22,14 +22,14 @@ def proof_needed(countries):
     return 3 if countries >= 10 else 1
 
 
-def periods(db):
+def periods(db, statistics=store.STATISTICS):
     """{country: (first month, last month, months covered)} for the countries with values loaded."""
     found = {}
     for r in db.execute("SELECT dataset, MIN(first_month), MAX(last_month), COUNT(*) FROM sources GROUP BY dataset"):
         dataset, first, last, files = r
         # Peru's files cover one week each, the others a month.
         months = files * 7 / 30.44 if dataset == "PE" else files
-        for country in store.STATISTICS.get(dataset, (dataset,) if dataset in store.VALUED else ()):
+        for country in statistics.get(dataset, (dataset,) if dataset in store.VALUED else ()):
             found[country] = (first, last, months)
     return found
 
@@ -105,3 +105,27 @@ def ideas(db, country, home=HOME, limit=40):
             found.append({"code": code, **here, "proven": proven})
     found.sort(key=lambda r: -(r["per_month"] - r["home_per_month"]))
     return found[:limit]
+
+
+def savings(db, home=HOME):
+    """What home's goods lost by paying the full duty where a lower rate existed: {place: (total, [product, ...])}.
+
+    A place is a country, or "EU" for all its members together. Amounts are monthly averages. The most extra duty comes first.
+    """
+    covered, places = periods(db, store.TAXED), {}
+    for r in db.execute("""SELECT country, hs6, lower_usd, missed_usd, rated_usd, full_duty_usd, lower_duty_usd FROM trade
+                           WHERE origin = ? AND lower_usd > 0""", (home,)):
+        country, code, *amounts = r
+        for place in (country, "EU") if country in EU else (country,):
+            sums = places.setdefault(place, {}).setdefault(code, [0.0] * len(amounts))
+            for n, amount in enumerate(amounts):
+                sums[n] += (amount or 0) / covered[country][2]
+
+    def summary(sums, code=None):
+        lower, missed, rated, full, reduced = sums
+        return {"code": code, "lower": lower, "missed": missed, "share": _share(missed, lower), "rated": _share(rated, missed),
+                "full_rate": _share(full, rated), "lower_rate": _share(reduced, rated), "extra": full - reduced if rated else None}
+    return {place: (summary([sum(column) for column in zip(*codes.values())]),
+                    sorted((summary(sums, code) for code, sums in codes.items() if sums[1]),
+                           key=lambda p: (-(p["extra"] or 0), -p["missed"])))
+            for place, codes in places.items()}

@@ -2,7 +2,7 @@
 from html import escape
 from itertools import count
 
-PAGES = (("/", "Where to sell"), ("/ideas", "What to sell"), ("/buyers", "Who buys"))
+PAGES = (("/", "Where to sell"), ("/ideas", "What to sell"), ("/savings", "Missed duty savings"), ("/buyers", "Who buys"))
 # Column names, with * for numbers. A column that is empty in every row is left out.
 TABLES = {
     "buyers": ("Importer", "Country", "*Months active", "Last seen", "*Declared value (USD)", "Origin", "Suppliers",
@@ -14,6 +14,10 @@ TABLES = {
     "top": ("Buyer", "*Bought (USD)", "*From India (USD)"),
     "ideas": ("Product", "*Imports a month (USD)", "*From India now", "India already sells it in", "*Entered duty-free",
               "*Average duty"),
+    "lost_places": ("Market", "*Could have paid less, a month (USD)", "*Paid the full duty anyway, a month (USD)", "*Share",
+                    "*Extra duty, a month (USD)"),
+    "lost_products": ("Product", "*Paid the full duty, a month (USD)", "*Share of what could have paid less", "*Full rate",
+                      "*Lower rate", "*Extra duty, a month (USD)"),
     "products": ("Product", "Code", "*Imports in loaded files (USD)"),
 }
 CSS = """
@@ -45,7 +49,7 @@ th,td{text-align:start;vertical-align:top;padding:.625rem .75rem;border-block-en
 @media (width >= 600px){.table-wrapper:has(.buyers){max-block-size:80vh}}
 thead{position:sticky;inset-block-start:0;z-index:2}thead th{background:var(--bg);vertical-align:bottom}
 tbody th{position:sticky;inset-inline-start:0;background:var(--bg);min-inline-size:14rem;font-weight:600}
-tbody th span{display:block;font-weight:400;font-size:.875rem;color:var(--muted)}
+tbody span{display:block;font-weight:400;font-size:.875rem;color:var(--muted)}
 .num{text-align:end;font-variant-numeric:tabular-nums}td.num,td[data-label="Last seen"]{white-space:nowrap}
 tr:has([aria-current]) :is(th,td){background:var(--mark)}
 nav{display:flex;flex-wrap:wrap;gap:0 1.5rem}nav a{display:inline-block;padding-block:.75rem}
@@ -53,7 +57,7 @@ header{border-block-end:1px solid var(--line)}header div{display:flex;flex-wrap:
 max-inline-size:75rem;margin-inline:auto;padding-inline:1rem}
 header strong{padding-block:.75rem}header a{color:var(--ink);text-decoration:none;border-block-end:3px solid transparent}
 header a[aria-current=page]{border-block-end-color:var(--accent);font-weight:600}
-h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .25rem;text-wrap:balance}ul{padding-inline-start:1.25rem;max-inline-size:65ch}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .25rem;text-wrap:balance}h3{font-size:1.0625rem;margin:1.5rem 0 .25rem}ul{padding-inline-start:1.25rem;max-inline-size:65ch}
 li{margin-block:.375rem}.wide{flex:1 1 18rem;max-inline-size:32rem}
 @container (width < 600px){
 table,caption,tbody,tr,th,td{display:block}thead{display:none}
@@ -95,7 +99,7 @@ def big(value):
     for size, word in ((1e9, " billion"), (1e6, " million")):
         if value >= size:
             return f"${value / size:.1f}{word}"
-    return f"${value:,.0f}"
+    return f"${round(value, -3) if value >= 1e5 else value:,.0f}"
 
 
 def percent(share):

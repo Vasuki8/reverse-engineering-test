@@ -10,6 +10,7 @@ from .countries import EU
 from .uk_statistics import treatment
 
 PARTNERS = {"XS": "RS"}  # Serbia
+NO_TREATMENT = (0.0,) * 7
 
 
 def _rows(stream, *names):
@@ -33,7 +34,7 @@ def _product(code):
     return code[:6] if re.match(r"\d{6}", code) else None
 
 
-def parse(stream, rates):
+def parse(stream, rates, duties=None):
     """Imports from the full_v2 files, in the shape described in uk_statistics.parse."""
     internal, usd, period = set(), 0, None
     for row in _rows(stream, "REPORTER", "PARTNER", "TRADE_TYPE", "PRODUCT_NC", "FLOW", "PERIOD", "VALUE_EUR", "QUANTITY_KG"):
@@ -51,13 +52,13 @@ def parse(stream, rates):
         if month != period:
             usd, period = rates.usd("EUR", month), month
         value, kg = float(value or 0) * usd, float(kg or 0)
-        yield country, code, _partner(partner), month, value, kg, value if kg > 0 else 0.0, 0.0, 0.0, 0.0, 0.0
+        yield country, code, _partner(partner), month, value, kg, value if kg > 0 else 0.0, *NO_TREATMENT
     late = sorted(set(EU) - internal)
     if late:
         raise ValueError(f"trade between EU countries is still missing for {', '.join(late)}. Eurostat adds it a month later")
 
 
-def parse_tariff(stream, rates):
+def parse_tariff(stream, rates, duties):
     """How imports from outside the EU were taxed. Values are left at zero, because parse() already counts them."""
     usd, period = 0, None
     for row in _rows(stream, "REPORTER", "PARTNER", "PRODUCT", "STAT_PROCEDURE", "ELIGIBILITY", "IMPORT_REGIME", "PERIOD",
@@ -71,4 +72,5 @@ def parse_tariff(stream, rates):
             continue
         if month != period:
             usd, period = rates.usd("EUR", month), month
-        yield country, code, _partner(partner), month, 0.0, 0.0, 0.0, *treatment(float(value or 0) * usd, regime, eligible, use)
+        yield country, code, _partner(partner), month, 0.0, 0.0, 0.0, *treatment(
+            float(value or 0) * usd, regime, eligible, use, partner, lambda: duties.find("EU", product, month))

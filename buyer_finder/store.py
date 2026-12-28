@@ -23,18 +23,22 @@ CREATE TABLE records(
 -- Totals by 6-digit code and origin: added up from records for AR, CO and PE, from national statistics elsewhere.
 -- known_usd: goods whose tariff treatment is known. free_usd: of those, goods that entered duty-free.
 -- lower_usd: goods for which a lower rate than the full one was available. missed_usd: of those, goods that paid the full rate.
+-- For India only: rated_usd is the part of missed_usd with known duty rates, full_duty_usd the duty on it at the full rate,
+-- lower_duty_usd the duty at the lower rate.
 CREATE TABLE trade(
   hs6 TEXT NOT NULL, country TEXT NOT NULL, origin TEXT NOT NULL, usd REAL NOT NULL, net_kg REAL, priced_usd REAL,
   duty_usd REAL, dutied_usd REAL, vat_usd REAL, known_usd REAL, free_usd REAL, lower_usd REAL, missed_usd REAL,
+  rated_usd REAL, full_duty_usd REAL, lower_duty_usd REAL,
   PRIMARY KEY(hs6, country, origin)) WITHOUT ROWID;
 """
-VERSION = 2  # raise this when SCHEMA changes
+VERSION = 3  # raise this when SCHEMA changes
 # Countries whose files name importers. All but the UK also give each shipment's value.
 COUNTRIES = {"AR": "Argentina", "CO": "Colombia", "PE": "Peru", "GB": "United Kingdom"}
 VALUED = ("AR", "CO", "PE")
 # National statistics: totals without company names. Each file covers one month.
 # EU-TARIFF only adds how the goods in EU-STATS were taxed.
 STATISTICS = {"EU-STATS": EU, "EU-TARIFF": (), "GB-STATS": ("GB",)}
+TAXED = {"EU-TARIFF": EU, "GB-STATS": ("GB",)}  # the statistics that say whether goods paid the full duty
 
 
 class CodeError(ValueError):
@@ -139,14 +143,15 @@ def load_statistics(db, dataset, filename, digest, rows, since=""):
 
     def flush():
         db.executemany(
-            f"""INSERT INTO trade(hs6, country, origin, {", ".join(columns)}) VALUES(?,?,?,?,?,?,?,?,?,?)
+            f"""INSERT INTO trade(hs6, country, origin, {", ".join(columns)}) VALUES({",".join("?" * (3 + len(columns)))})
                 ON CONFLICT DO UPDATE SET {", ".join(f"{c} = COALESCE({c}, 0) + excluded.{c}" for c in columns)}""",
             ((*key, *totals[key]) for key in sorted(totals)))
         totals.clear()
 
     if _already_loaded(db, dataset, filename, digest):
         return result("already loaded")
-    columns = ("usd", "net_kg", "priced_usd", "known_usd", "free_usd", "lower_usd", "missed_usd")
+    columns = ("usd", "net_kg", "priced_usd", "known_usd", "free_usd", "lower_usd", "missed_usd",
+               "rated_usd", "full_duty_usd", "lower_duty_usd")
     totals, loading, records, skipped = {}, None, 0, 0
     db.execute("PRAGMA cache_size = -200000")  # 200 MB while loading
     with db:

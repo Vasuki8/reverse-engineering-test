@@ -77,4 +77,5 @@ NAMES = {"XC": "Ceuta", "XK": "Kosovo", "XL": "Melilla"} | dict(item.strip().spl
     "Venezuela; VG British Virgin Islands; VI US Virgin Islands; VN Vietnam; VU Vanuatu; WF Wallis and "
     "Futuna; WS Samoa; YE Yemen; YT Mayotte; ZA South Africa; ZM Zambia; ZW Zimbabwe ").split(";"))
 
+HOME = "IN"  # the country whose exporters this program is for
 EU = tuple("AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split())

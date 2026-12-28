@@ -18,6 +18,22 @@ a customs broker. The buyer normally pays the duty and the import VAT.</li>
 government's free portal. It can cut the duty.</li>
 <li>Ask the buyer which product approvals apply. Medicines, food, cosmetics and electronics often need one before import.</li>
 </ul>"""
+# The official pages behind these: see "Lower duty rates" in README.md.
+CLAIMS = {"GB": """<h3>How to claim it in the UK</h3><ul>
+<li>India's trade agreement with the UK has given lower rates since 15 July 2026. You prove the goods are Indian with an
+origin declaration or a certificate of origin, and the buyer
+<a href="https://www.gov.uk/guidance/import-and-export-goods-using-preference-agreements">claims the lower rate</a>.</li>
+<li>A buyer who already paid the full duty has at least one year from the import date to
+<a href="https://assets.publishing.service.gov.uk/media/687e58acae8555bab409a070/uk_india_ceta_chapter_3_rules_of_origin.pdf">claim
+it back</a>, if the goods qualified and you can prove it.</li>
+<li>Until 14 July 2028 the UK's older scheme for developing countries also works. Its papers are not valid for the trade
+agreement, or the other way round.</li></ul>""", "EU": """<h3>How to claim it in the EU</h3><ul>
+<li>India gets lower rates on some products through the EU's
+<a href="https://trade.ec.europa.eu/access-to-markets/en/content/generalised-scheme-preferences-gsp">GSP scheme</a> for
+developing countries. You write a statement on origin on the invoice or another commercial document, and the buyer claims
+the lower rate.</li>
+<li>For shipments above 6,000 euros you must first be registered as an exporter in the EU's REX system.</li>
+<li>A buyer who already paid the full duty may be able to claim it back. Ask a customs broker how long they have.</li></ul>"""}
 
 
 def country_name(code):
@@ -77,6 +93,8 @@ def one_market(db, m, code):
         (f"{escape(country_name(o['origin']))}<span>Number {o['rank']}"
          f"{', sent from there' if sent_within_eu(m, o) else ''}</span>", percent(o["share"]), dollars(o["per_month"]),
          f"{o['price']:,.2f}" if o["price"] else "", percent(o["free"]), percent(o["duty_rate"])) for o in shown])]
+    if m["home"] and (m["home"]["missed"] or 0) >= 0.01:
+        parts.append(f"<p>{link('/savings', f'See the Indian products that pay too much duty in {name}', country=country)}</p>")
     buyers, suppliers = market.companies(db, code, country)
     if suppliers:
         parts.append(table("suppliers", "Largest foreign suppliers: rivals if you export, possible sources if you import", [
@@ -169,6 +187,48 @@ India already sells them to other countries here.</p>
 {market.SHARE_HERE_MAX:.0%} or less, and India has {market.PROVEN_SHARE:.0%} or more in {needed} loaded {"country" if needed == 1 else "countries"}. It is a starting
 point: check the duty, and whether buyers are tied to one brand, before acting on it. The duty columns cover goods from
 everywhere, not only India. For EU countries that means everywhere outside the EU.</p>""")
+
+
+def savings_page(db, place="", show_all=False):
+    """Every market's missed savings, or one market's products. A place is a country, or "EU" for all its members."""
+    found = market.savings(db)
+    name = lambda code: "All EU countries" if code == "EU" else country_name(code)
+    ranked = sorted(found, key=lambda code: -(found[code][0]["extra"] or 0))
+    options = '<option value="">Every market</option>' + "".join(
+        f'<option value="{code}"{" selected" if code == place else ""}>{escape(name(code))}</option>'
+        for code in sorted(found, key=lambda code: (code != "EU", name(code))))
+    if place in found:
+        total, products_ = found[place]
+        shown = products_ if show_all else products_[:25]
+        cost = "" if total["extra"] is None else (
+            f" That cost about {big(total['extra'])} a month in extra duty, going by the official rates on the first of each "
+            f"month, which are known for {percent(total['rated'])} of these goods.")
+        first, last, _ = market.periods(db, store.TAXED)[store.EU[0] if place == "EU" else place]
+        output = f"<h2>{escape(name(place))}</h2><p>" + escape(
+            f"From {month(first)} to {month(last)}, Indian goods worth {big(total['lower'])} a month could have entered at a lower duty. {percent(total['share'])} of "
+            f"them, worth {big(total['missed'])}, paid the full duty anyway.{cost}") + "</p>" + table(
+            "lost_products", "Indian products with the most extra duty first", [
+                (f"{link('/', short(products.name(p['code'])) or p['code'], q=p['code'], **({} if place == 'EU' else {'country': place}))}"
+                 f"<span>{p['code']}</span>", dollars(p["missed"]),
+                 percent(p["share"]) + ("<span>may not qualify</span>" if p["share"] >= 0.95 else ""), percent(p["full_rate"]),
+                 percent(p["lower_rate"]), dollars(p["extra"])) for p in shown])
+        if len(shown) < len(products_):
+            output += f"<p>{link('/savings', f'Show all {len(products_):,} products', country=place, all=1)}</p>"
+        output += CLAIMS["GB" if place == "GB" else "EU"]
+    elif found:
+        output = table("lost_places", "Markets, with the most extra duty first", [
+            (link("/savings", name(code), country=code), dollars(total["lower"]), dollars(total["missed"]), percent(total["share"]),
+             dollars(total["extra"])) for code in ranked for total in (found[code][0],)])
+    else:
+        output = "<p>Nothing to show yet. Load the UK or EU duty statistics first.</p>"
+    return 200, frame("/savings", "Missed duty savings", f"""<p>Indian goods that paid the full import duty although a lower rate
+existed for them. The buyer pays this duty, so claiming the lower rate lets you offer a better price or keep a better margin.</p>
+<search><form action="/savings" method="get"><div class="group"><label for="country">Market</label>
+<select id="country" name="country">{options}</select></div><button type="submit">Show savings</button></form></search>{output}
+<p class="muted">This is the most that could be saved. Some of these goods did not meet the rules of origin, or came in after a
+quota ran out. A share near 100% may mean the goods do not qualify at all. A lower share means other Indian sellers already get
+the lower rate. Only the UK and the EU publish this, so other countries are not listed. Rates and values are averages for
+the 6-digit code.</p>""")
 
 
 def proof(places):

@@ -152,12 +152,16 @@ India's government already gives away much of what such a platform would show. *
 
 **Unclaimed lower duties look like a service worth selling** *[Inference]*. The UK and EU files show when goods paid the full rate although a lower one existed *(file checked)*:
 
-| Indian goods, 2026 | Lower rate available | Paid the full rate anyway |
-|---|---|---|
-| UK, August to October | $1.63 billion | $518 million (32%), led by gold and silver jewellery and electric cars. It fell from 37% in August to 28% in October |
-| EU, July to September | $3.55 billion | $394 million (11%), led by clothing, footwear and bags |
+| Indian goods, 2026 | Lower rate available | Paid the full rate anyway | Extra duty that cost |
+|---|---|---|---|
+| UK, August to October | $1.63 billion | $518 million (32%), led by gold and silver jewellery and electric cars. It fell from 37% in August to 28% in October | About $25.5 million |
+| EU, July to September | $3.55 billion | $394 million (11%), led by clothing, footwear and bags | About $12.2 million |
 
-Some of these goods may not have met the origin rules or may have exceeded a quota, so the avoidable part is smaller.
+The extra duty is our estimate from official [UK](https://data.api.trade.gov.uk/) and [EU](https://circabc.europa.eu/ui/group/0e5f18c2-4b2f-42e9-aed4-dfe50ae1263b/library/64db9d0f-e7c9-4084-afe9-f47e70e53c10) rate files, which cover 99.6% and 96.9% of the missed value *(file checked)*. It is an upper limit: some goods may not have met the origin rules or may have exceeded a quota.
+
+**The UK is the stronger offer** *[Inference]*. Lower rates there are mostly zero, so cotton clothing saves 12 points of duty. In the EU the same clothing saves 2.4 points, from 12% to 9.6%. UK buyers also have at least a year after import to claim the duty back, according to the [agreement's text](https://assets.publishing.service.gov.uk/media/687e58acae8555bab409a070/uk_india_ceta_chapter_3_rules_of_origin.pdf)†.
+
+**India's EU rates continue in January 2027.** The Commission's December 2026 rate file keeps a lower rate open to India for every product that had one in these figures *(file checked)*. Many other Indian goods, such as textiles, plastics, metals and machinery, have none.
 
 **The EU figures will date quickly.** India and the EU reportedly [signed a trade agreement on 16 December 2026](https://particle.news/story/india-and-eu-sign-free-trade-agreement-to-open-twobillionperson-market)†. Parliament is expected to vote in April or May 2027, with a start [around 1 June](https://www.aninews.in/news/world/europe/eu-parliament-likely-to-vote-on-india-eu-fta-in-april-may-2027-eu-official-says-agreement-may-come-into-force-on-june-120261215142956/)†. Other reports give dates from March.
 

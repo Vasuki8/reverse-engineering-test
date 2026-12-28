@@ -7,7 +7,7 @@ import zipfile
 from html import unescape
 from urllib.parse import unquote, urljoin
 
-from . import exchange, sevenzip
+from . import duties, exchange, sevenzip
 from .store import STATISTICS
 
 
@@ -34,6 +34,7 @@ PAGES = {
     "PE": (("http://www.aduanet.gob.pe/aduanas/informae/presentacion_bases_web.htm",),
            r'href="?([^">\s]*[\\/]ma\d{8}\.zip)', str, None),
 }
+DUTIES = {"EU-TARIFF": "EU", "GB-STATS": "GB"}  # datasets that say whether goods paid the full duty
 
 
 def _is_complete(path):
@@ -88,3 +89,7 @@ def fetch(country, folder, latest=None, pause=2):
         part.replace(target)
         yield name, f"saved, {target.stat().st_size / 1e6:.1f} MB"
         time.sleep(pause)
+    if country in DUTIES:  # last, because the EU's rates come as one file for each month of statistics
+        place = DUTIES[country]
+        duties.download(place, folder, re.findall(r"tariff_(\d{6})\.7z", " ".join(path.name for path in folder.iterdir())))
+        yield duties.FILE.format(place), "saved"

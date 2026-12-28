@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import layout, store
 from .countries import NAMES
-from .market_pages import ideas_page, market_page
+from .market_pages import ideas_page, market_page, savings_page
 
 PAGE_SIZE = 50
 
@@ -105,6 +105,7 @@ def handler(db_path):
             with closing(store.connect(db_path)) as db:
                 place = query.get("country", "") if query.get("country") in NAMES else ""  # any country, not only those naming importers
                 pages = {"/": lambda: market_page(db, query.get("q", "")[:80], place, "all" in query), "/ideas": lambda: ideas_page(db, place),
+                         "/savings": lambda: savings_page(db, query.get("country", ""), "all" in query),
                          "/buyers": lambda: page(db, code, country, origin, offset)}
                 if url.path in pages:
                     status, html = pages[url.path]()

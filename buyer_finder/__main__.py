@@ -7,8 +7,8 @@ import re
 import sys
 import zipfile
 
-from . import (argentina, colombia, eu_statistics, exchange, fetch, market, peru, sevenzip, store, uk, uk_statistics,
-               web)
+from . import (argentina, colombia, duties, eu_statistics, exchange, fetch, market, peru, sevenzip, store, uk,
+               uk_statistics, web)
 
 # Dataset: (parser, the table's name inside the zip, largest size accepted when unzipped)
 PARSERS = {
@@ -88,7 +88,7 @@ def main(argv=None):
                 save, found = store.load, False
                 if args.country in store.STATISTICS:
                     save = functools.partial(store.load_statistics, since=args.since)
-                    read = functools.partial(parse, rates=exchange.read(path.parent))
+                    read = functools.partial(parse, rates=exchange.read(path.parent), duties=duties.Duties(path.parent))
                 else:
                     read = parse
                 for name, digest, table in tables(path, pattern, max_bytes):

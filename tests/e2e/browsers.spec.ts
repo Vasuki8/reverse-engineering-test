@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { test as base, expect, type Download, type Locator, type Page } from '@playwright/test';
 import { makePdf, open, qpdfCheck, texts } from '../unit/helpers';
+import { visit } from './app';
 
 const test = base.extend<{ editor: Editor }>({
   editor: async ({ page, hasTouch }, use) => {
@@ -13,7 +14,7 @@ const test = base.extend<{ editor: Editor }>({
     await page.addInitScript(() => {
       for (const name of ['showOpenFilePicker', 'showSaveFilePicker']) Reflect.deleteProperty(window, name);
     });
-    await page.goto('/editor/');
+    await visit(page);
     await use(editor);
     expect(editor.problems).toEqual([]);
     expect(editor.requests.filter((url) => !url.endsWith('/editor/'))).toEqual([]);
@@ -87,7 +88,7 @@ test('opens, marks up, signs, saves and reopens a PDF', async ({ editor, page })
   expect(annotations.map((a: { subtype: string }) => a.subtype)).toEqual(['Ink']);
   await expect(page.locator('#doc-state')).toBeEmpty();
 
-  await page.reload();
+  await visit(page);
   await editor.open(saved);
   // The tick can still be changed. The signature is now part of the page.
   await expect(editor.sheet(1).locator('.marks.over > *')).toHaveCount(1);
@@ -181,9 +182,9 @@ test('fits the screen before and after opening a file', async ({ editor, page })
 });
 
 test('asks people with an old browser to update it', async ({ page }) => {
-  await page.goto('/editor/');
+  await visit(page);
   await expect(page.locator('#too-old')).toBeHidden();
   await page.addInitScript(() => Reflect.deleteProperty(Promise, 'withResolvers'));
-  await page.reload();
+  await visit(page);
   await expect(page.getByRole('heading', { name: 'Please update your browser' })).toBeVisible();
 });

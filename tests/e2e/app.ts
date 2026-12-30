@@ -69,6 +69,21 @@ const fakeDisk = (): void => {
   });
 };
 
+/**
+ * Opens the editor. Playwright's Firefox now and then misses the message that
+ * the page has loaded. If the page itself says that it has, it's opened again.
+ */
+export const visit = async (page: Page, address = '/editor/'): Promise<void> => {
+  if (page.context().browser()?.browserType().name() !== 'firefox') return void (await page.goto(address));
+  try {
+    await page.goto(address, { timeout: 15_000 });
+  } catch (error) {
+    const state = await page.evaluate(() => `${location.pathname} ${document.readyState}`);
+    if (state !== `${new URL(address, 'http://localhost').pathname} complete`) throw error;
+    await page.goto(address);
+  }
+};
+
 export class App {
   readonly problems: string[] = [];
   readonly requests: string[] = [];
@@ -79,20 +94,14 @@ export class App {
       if (m.type() === 'error') this.problems.push(m.text());
     });
     page.context().on('request', (r) => {
-      if (!/^(data|blob):/.test(r.url())) this.requests.push(r.url());
+      // Edge shows its own downloads panel, which counts as one of the pages.
+      if (!/^(data|blob|edge):/.test(r.url())) this.requests.push(r.url());
     });
   }
 
   async start(address = '/editor/'): Promise<void> {
     await this.page.addInitScript(fakeDisk);
-    const seen: string[] = []; const t = Date.now();
-    for (const e of ['request', 'response', 'requestfinished', 'requestfailed', 'domcontentloaded', 'load', 'crash', 'framenavigated', 'dialog'] as const) this.page.on(e as 'load', () => void seen.push(`${e}@${Date.now() - t}`));
-    try { await this.page.goto(address, { timeout: 12000 }); } catch (error) {
-      const ask = <T>(p: Promise<T>): Promise<unknown> => Promise.race([p, new Promise((r) => setTimeout(() => r('no answer'), 2500))]).catch((x: Error) => x.message.split('\n')[0]);
-      console.log('HUNG', seen.join(' '), JSON.stringify(await ask(this.page.evaluate(() => [location.href, document.readyState, document.documentElement.outerHTML.length, [...document.scripts].map((x) => x.id)]))));
-      const other = await this.page.context().newPage(); console.log('second page in the same context:', await ask(other.goto('/robots.txt').then((r) => r!.status())), 'editor again:', await ask(other.goto(address, { waitUntil: 'commit' }).then((r) => r!.status())));
-      throw error;
-    }
+    await visit(this.page, address);
   }
 
   async put(name: string, bytes: Uint8Array): Promise<void> {

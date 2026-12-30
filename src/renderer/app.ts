@@ -13,14 +13,14 @@ import { Editor, type Limits, type Source } from './editor';
 import { embedded } from './embedded';
 import { build, inspect, picturesToPdf } from './engine';
 import {
-  browser, explain, mayOverwrite, pickFiles, readDropped, readHandle, saveAs, writeTo, type FileHandle, type LocalFile, type Wanted,
+  explain, mayOverwrite, pickFiles, readDropped, saveAs, writeTo, type FileHandle, type LocalFile, type Wanted,
 } from './files';
 import { Find } from './find';
 import { closePdf, openPdf, pdfjs } from './pdf';
 import { canvasBlob, drawPage, readPicture } from './pictures';
 import { printPdf } from './print';
 import { applyRedactions, checkRedactions, hasRedactions } from './redact';
-import { supportMenus, supportRoving, upgradeTooltips } from './roving';
+import { supportDialogs, supportMenus, supportRoving, upgradeTooltips } from './roving';
 import { Sidebar } from './sidebar';
 import { askSignature } from './signature';
 import { addNumbers, addWatermark, hasNumbers, hasWatermark, removeNumbers, removeWatermark, type PageShape } from './stamp';
@@ -399,7 +399,8 @@ const taskInAddress = (): string => {
 
 const showTask = (): void => {
   const { title, detail, button } = TASKS[taskInAddress()]!;
-  $('task-title').textContent = title;
+  // Nobody can drop a file on a phone.
+  $('task-title').textContent = matchMedia('(pointer: coarse)').matches ? title.replace('Drop', 'Open').replace(' here', '') : title;
   $('task-detail').textContent = detail;
   $('task-start').textContent = button;
 };
@@ -1125,9 +1126,6 @@ document.addEventListener('paste', (event) => {
 window.addEventListener('beforeunload', (event) => {
   if (editor.dirty) event.preventDefault();
 });
-browser.launchQueue?.setConsumer(({ files }) => {
-  if (files?.[0]) void readHandle(files[0]).then((local) => openFiles([local]), (error) => toast(explain(error), 'error'));
-});
 
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
   const icon = createElement(ICONS[el.dataset.icon as keyof typeof ICONS]);
@@ -1141,6 +1139,7 @@ if (mac) {
 document.fonts.add(new FontFace('Caveat', embedded('caveat.woff2').buffer as ArrayBuffer, { weight: '400' }));
 supportRoving();
 supportMenus();
+supportDialogs();
 upgradeTooltips();
 showTask();
 refresh();

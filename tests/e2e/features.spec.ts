@@ -79,7 +79,7 @@ test('turns pictures into a PDF', async ({ app, page }) => {
 
   await app.put('bad.png', new TextEncoder().encode('not a picture'));
   await app.choose('bad.png');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await expect(page.locator('#toast')).toContainText('couldn’t be read as a picture');
   await expect(page.locator('#doc-name')).toHaveText('one.pdf');
   await app.idle();
@@ -119,16 +119,18 @@ test('blacks out text so that it is gone from the saved file', async ({ app, pag
   await page.locator('.note-editor').getByRole('button', { name: 'Done' }).click();
   await app.tool('Black out').click();
   await expect(page.locator('#tool-hint')).toContainText('gone for good');
+  // Some browsers scroll a little when a test clicks a button near the edge.
+  await word.scrollIntoViewIfNeeded();
   await app.drag(2, at(box.x - 4, box.y - 4), at(box.x + box.width + 4, box.y + box.height + 4));
   await expect(app.sheet(2).locator('.redaction')).toHaveCount(1);
   await expect(app.tool('Black out')).toHaveAttribute('aria-pressed', 'true');
 
-  await page.keyboard.press('Control+s');
+  await app.press('Control+s');
   await expect(page.locator('#confirm-title')).toHaveText('Black out for good?');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await app.idle();
   expect(await page.evaluate(() => window.disk['a.pdf']!.writes)).toBe(0);
-  await page.keyboard.press('Control+s');
+  await app.press('Control+s');
   await page.getByRole('button', { name: 'Black out and save' }).click();
   await expect(page.locator('#toast')).toContainText('Saved a.pdf');
   await app.idle();
@@ -151,7 +153,7 @@ test('blacks out text so that it is gone from the saved file', async ({ app, pag
 
   // The picture is black exactly there, and the comment is still where it was put.
   await app.choose('a.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await expect(page.locator('.redaction')).toHaveCount(0);
   await app.ready();
   await app.thumb(2).click();
@@ -221,7 +223,7 @@ test('adds a password and takes it away again', async ({ app, page }) => {
   expect(await texts(locked, 'one')).toEqual(['A page 1', 'A page 2']);
 
   await app.choose('a.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await page.locator('#password-input').fill('one');
   await page.keyboard.press('Enter');
   await app.ready();
@@ -325,9 +327,11 @@ test('starts on the job named in the address', async ({ app, page }) => {
 });
 
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: ({ browserName }, use) => use(browserName === 'chromium') });
 
-  test('fits the screen, and highlights with a finger', async ({ app, page }) => {
+  test('fits the screen, and highlights with a finger', async ({ app, page, browserName }) => {
+    // Only Chrome lets a test drag with a real finger. browsers.spec.ts covers the others.
+    test.skip(browserName !== 'chromium');
     const overflow = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(await overflow()).toBeLessThanOrEqual(0);
     await app.open('a.pdf', await simple('A', 3));

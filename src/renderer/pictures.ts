@@ -6,7 +6,8 @@ import { pdfjs } from './pdf';
 
 /** The long side of an A4 sheet at 300 dots per inch. */
 const MAX_SIDE = 3508;
-const MAX_PIXELS = 24_000_000;
+/** iPhones and iPads can't draw a larger canvas. It still fits A3 at 280 dots per inch. */
+const MAX_PIXELS = 16_000_000;
 
 /** Reads a photo or other picture, turned the way the camera was held. */
 export const readPicture = async (file: Blob, name: string): Promise<PagePicture> => {

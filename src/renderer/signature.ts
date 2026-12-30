@@ -1,5 +1,4 @@
-import { $, h, toast } from './dom';
-import { storedSignatures, storeSignatures } from './files';
+import { $, h } from './dom';
 
 type Mode = 'draw' | 'type' | 'image';
 
@@ -62,7 +61,10 @@ const ratioOf = (png: string): Promise<number> =>
     image.src = png;
   });
 
-/** Opens the signature window. Resolves with the picture to place, or null. */
+/**
+ * Opens the signature window. Resolves with the picture to place, or null.
+ * Signatures are never stored: pages with ads share this address and could read them.
+ */
 export const askSignature = async (): Promise<{ src: string; ratio: number } | null> => {
   const dialog = $<HTMLDialogElement>('signature-dialog');
   const pad = $<HTMLCanvasElement>('signature-pad');
@@ -70,16 +72,11 @@ export const askSignature = async (): Promise<{ src: string; ratio: number } | n
   const preview = $<HTMLCanvasElement>('signature-preview');
   const file = $<HTMLInputElement>('signature-file');
   const clean = $<HTMLInputElement>('signature-clean');
-  const keep = $<HTMLInputElement>('signature-keep');
   const error = $('signature-error');
-  const saved = $('signature-saved');
   let mode: Mode = 'draw';
   let ink = INKS[0]!;
   let strokes: { x: number; y: number }[][] = [];
   let picture: ImageBitmap | null = null;
-  // On a website, other pages at the same address could read what is stored.
-  const mayStore = document.body.dataset.hosted === undefined;
-  let stored = mayStore ? storedSignatures() : [];
   let result: string | null = null;
   const stop = new AbortController();
   const { signal } = stop;
@@ -138,26 +135,6 @@ export const askSignature = async (): Promise<{ src: string; ratio: number } | n
     }
     error.textContent = '';
     drawPreview();
-  };
-
-  const showSaved = (): void => {
-    $('signature-saved-group').hidden = stored.length === 0;
-    saved.replaceChildren(
-      ...stored.map((png, i) => {
-        const use = h('button', { type: 'button', className: 'saved-signature', attrs: { 'aria-label': `Use saved signature ${i + 1}` } }, h('img', { src: png, alt: '' }));
-        use.addEventListener('click', () => {
-          result = png;
-          dialog.close();
-        });
-        const forget = h('button', { type: 'button', className: 'forget', textContent: '×', title: 'Forget this signature', attrs: { 'aria-label': `Forget saved signature ${i + 1}` } });
-        forget.addEventListener('click', () => {
-          stored = stored.filter((_, k) => k !== i);
-          storeSignatures(stored);
-          showSaved();
-        });
-        return h('span', { className: 'saved-item' }, use, forget);
-      }),
-    );
   };
 
   const at = (e: PointerEvent): { x: number; y: number } => {
@@ -221,17 +198,11 @@ export const askSignature = async (): Promise<{ src: string; ratio: number } | n
       return;
     }
     result = cropped.toDataURL('image/png');
-    if (mayStore && keep.checked && !storeSignatures([result, ...stored])) {
-      toast('This browser wouldn’t keep the signature. You can still place it now.');
-    }
   }, { signal });
 
   typed.value = '';
   file.value = '';
-  keep.checked = false;
-  keep.closest('label')!.hidden = !mayStore;
   drawPad();
-  showSaved();
   setMode('draw');
   await new Promise<void>((resolve) => {
     dialog.addEventListener('close', () => resolve(), { once: true });

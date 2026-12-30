@@ -42,6 +42,17 @@ export const supportRoving = (): void => {
   }
 };
 
+/** Closes simple windows with a click beside them where the browser lacks `closedby`. */
+export const supportDialogs = (): void => {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]')) {
+    dialog.addEventListener('click', (e) => {
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      if (e.target === dialog && (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom)) dialog.close();
+    });
+  }
+};
+
 /** Upgrades `title` hints to tooltips that also show on keyboard focus. */
 export const upgradeTooltips = (): void => {
   if (!('interestForElement' in HTMLButtonElement.prototype) || !CSS.supports('position-area', 'block-end')) return;

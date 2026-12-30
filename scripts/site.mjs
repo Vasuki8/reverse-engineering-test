@@ -221,8 +221,6 @@ write(
   'editor/index.html',
   editorPage({
     head: `<meta name="robots" content="noindex">\n`,
-    // Ads run at the same address, so nothing private may be stored there.
-    body: ' data-hosted',
     guides: `<a href="/guides/" ${blank}>Guides</a>\n      <hr aria-hidden="true">\n      `,
     home: `<p class="home"><a href="/">About ${values.name}</a> · <a href="/guides/">Guides</a> · <a href="/privacy/">Privacy</a></p>`,
   }),

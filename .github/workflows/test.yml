@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,13 +18,54 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Install Chromium and qpdf
-        run: |
-          npx playwright install --with-deps chromium
-          sudo apt-get install -y qpdf
+      - run: sudo apt-get install -y qpdf
       - name: Check types
         run: npm run typecheck
       - name: Test the PDF engine
         run: npm test
-      - name: Build and test the app in Chromium
-        run: npm run test:e2e -- --trace off
+
+  browser:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Chrome on Linux, and as an Android phone
+            os: ubuntu-latest
+            install: chromium
+            qpdf: sudo apt-get install -y qpdf
+            projects: --project=chrome --project=android
+          - name: Firefox on Linux
+            os: ubuntu-latest
+            install: firefox
+            qpdf: sudo apt-get install -y qpdf
+            projects: --project=firefox
+          - name: Safari’s engine on a Mac, and as an iPhone and iPad
+            os: macos-latest
+            install: webkit
+            qpdf: brew install qpdf
+            projects: --project=safari --project=iphone --project=ipad
+          - name: Edge on Windows
+            os: windows-latest
+            # Already on GitHub's machines
+            install: ''
+            qpdf: choco install qpdf -y --no-progress
+            projects: --project=edge
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the browser
+        if: matrix.install
+        run: npx playwright install --with-deps ${{ matrix.install }}
+      - name: Install qpdf, which checks the saved files
+        run: ${{ matrix.qpdf }}
+      - name: Build the site and test it
+        run: npm run test:e2e -- --trace off ${{ matrix.projects }}

@@ -129,16 +129,6 @@ test('goes from a guide to the right job, and still can’t send anything', asyn
   await app.save();
   expect((await app.read('Combined.pdf')).length).toBeGreaterThan(500);
   expect(app.requests.slice(requested)).toEqual([]);
-
-  // Nothing private may be stored where the pages with ads could read it.
-  await app.tool('Sign').click();
-  await expect(page.locator('#signature-dialog')).toBeVisible();
-  await expect(page.locator('#signature-keep')).toBeHidden();
-  await page.locator('#tab-type').click();
-  await page.locator('#signature-text').fill('Ana');
-  await page.getByRole('button', { name: 'Place on page' }).click();
-  await app.click(1, [0.4, 0.2]);
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, '']);
   expect(app.problems).toEqual([]);
   expect(await page.evaluate(() => fetch('/robots.txt').then(() => 'sent', () => 'blocked'))).toBe('blocked');
 });

@@ -1,4 +1,4 @@
-/** Puts the whole editor into one HTML file that needs no server. */
+/** Puts the whole editor into one HTML page, so that it never has to fetch anything while a document is open. */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +6,8 @@ import { build } from 'esbuild';
 import { zipSync } from 'fflate';
 
 const PDFJS = 'node_modules/pdfjs-dist';
+/** The oldest versions the app runs in, all from the first half of 2024. Older ones are asked to update. */
+const BROWSERS = ['chrome125', 'edge125', 'firefox125', 'safari17.5', 'ios17.5'];
 const used = new Set();
 
 const bundle = async (options) => {
@@ -14,7 +16,7 @@ const bundle = async (options) => {
     write: false,
     minify: true,
     format: 'iife',
-    target: 'chrome140',
+    target: BROWSERS,
     legalComments: 'none',
     metafile: true,
     logLevel: 'warning',
@@ -34,7 +36,7 @@ const bundle = async (options) => {
 const [rawJs, css, pdfWorker, engineWorker] = await Promise.all([
   bundle({ entryPoints: ['src/renderer/app.ts'] }),
   bundle({ entryPoints: ['src/renderer/styles.css'] }),
-  bundle({ entryPoints: [`${PDFJS}/build/pdf.worker.mjs`] }),
+  bundle({ entryPoints: [`${PDFJS}/legacy/build/pdf.worker.mjs`] }),
   bundle({ entryPoints: ['src/engine/engine.worker.ts'] }),
 ]);
 
@@ -79,9 +81,14 @@ const packed = Buffer.from(zipSync(files, { level: 9 })).toString('base64');
 // "<!--" and "</script" would confuse the HTML parser. Both only occur inside strings.
 const js = rawJs.replace(/<(?=!--|\/?script)/gi, '\\x3c');
 
+const template = readFileSync('src/renderer/index.html', 'utf8');
+const hash = (script) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+/** The small script that turns away browsers that are too old. It has to run even in those. */
+const check = /<script id="check">([^]*?)<\/script>/.exec(template)[1];
+
 export const csp = [
   "default-src 'none'",
-  `script-src 'sha256-${createHash('sha256').update(js).digest('base64')}' 'wasm-unsafe-eval'`,
+  `script-src ${hash(js)} ${hash(check)} 'wasm-unsafe-eval'`,
   'worker-src blob:',
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
@@ -95,7 +102,7 @@ export const csp = [
 export const icon = readFileSync('src/renderer/icon.svg', 'utf8').trim();
 export const packages = used.size;
 
-/** The finished page. The hosted copy fills in `head`, `body`, `guides` and `home`. */
+/** The finished page. The website fills in `head`, `guides` and `home`. */
 export const editorPage = (extra = {}) => {
   const parts = {
     csp,
@@ -104,10 +111,9 @@ export const editorPage = (extra = {}) => {
     embedded: packed,
     icon: `data:image/svg+xml,${encodeURIComponent(icon)}`,
     head: '',
-    body: '',
     guides: '',
     home: '',
     ...extra,
   };
-  return readFileSync('src/renderer/index.html', 'utf8').replace(/\{\{(\w+)\}\}/g, (_, name) => parts[name]);
+  return template.replace(/\{\{(\w+)\}\}/g, (_, name) => parts[name]);
 };

@@ -28,10 +28,10 @@ interface PickerType {
 interface FilePickers {
   showOpenFilePicker?(options: { multiple?: boolean; types?: PickerType[]; id?: string }): Promise<FileHandle[]>;
   showSaveFilePicker?(options: { suggestedName?: string; types?: PickerType[]; id?: string }): Promise<FileHandle>;
-  launchQueue?: { setConsumer(consumer: (params: { files?: FileHandle[] }) => void): void };
 }
 
-export const browser = window as unknown as FilePickers;
+/** Only Chrome, Edge and similar browsers on a computer have these. Others pick files the ordinary way and download copies. */
+const browser = window as unknown as FilePickers;
 
 const PDFS = { 'application/pdf': ['.pdf'] };
 const PICTURES = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] };
@@ -59,7 +59,7 @@ const read = async (file: File, handle: FileHandle | null): Promise<LocalFile> =
   return { name: file.name, bytes, modified: file.lastModified, kind: pdf ? 'pdf' : 'picture', type: file.type, handle };
 };
 
-export const readHandle = async (handle: FileHandle): Promise<LocalFile> => read(await handle.getFile(), handle);
+const readHandle = async (handle: FileHandle): Promise<LocalFile> => read(await handle.getFile(), handle);
 
 export const pickFiles = async (multiple: boolean, wanted: Wanted): Promise<LocalFile[]> => {
   if (browser.showOpenFilePicker) {
@@ -150,7 +150,8 @@ export const saveAs = async (
   link.href = url;
   link.download = name;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  // Phones ask before downloading, and need the file until they get an answer.
+  setTimeout(() => URL.revokeObjectURL(url), 600_000);
   return { name, handle: null, modified: 0 };
 };
 
@@ -160,37 +161,12 @@ export const explain = (error: unknown): string => {
     case 'NotFoundError':
       return 'The file was moved, renamed or deleted. Use Save As instead.';
     case 'NotAllowedError':
-      return 'Chrome wasn’t given permission to change the file. Use Save As instead.';
+      return 'The browser wasn’t given permission to change the file. Use Save As instead.';
     case 'NoModificationAllowedError':
       return 'The file is locked or read-only. Close it in other apps, or use Save As.';
     case 'QuotaExceededError':
       return 'There isn’t enough disk space.';
     default:
       return message || 'Something went wrong.';
-  }
-};
-
-// The app's first name. Renaming this would lose the signatures people have already saved.
-const SIGNATURES = 'pagewright-signatures';
-const isSignature = (s: unknown): s is string =>
-  typeof s === 'string' && s.startsWith('data:image/png;base64,') && s.length < 2e6;
-
-export const storedSignatures = (): string[] => {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(SIGNATURES) ?? '[]');
-    return Array.isArray(list) ? list.filter(isSignature).slice(0, 6) : [];
-  } catch {
-    return [];
-  }
-};
-
-/** Returns false if the browser refuses, for example in some private windows. */
-export const storeSignatures = (list: string[]): boolean => {
-  try {
-    if (list.length) localStorage.setItem(SIGNATURES, JSON.stringify(list.slice(0, 6)));
-    else localStorage.removeItem(SIGNATURES);
-    return true;
-  } catch {
-    return false;
   }
 };

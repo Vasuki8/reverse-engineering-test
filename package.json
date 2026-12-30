@@ -19,11 +19,10 @@
   },
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
     "site": "node scripts/site.mjs",
     "site:preview": "node scripts/site.mjs --preview && node scripts/serve.mjs",
     "typecheck": "tsc -p .",
     "test": "vitest run --dir tests/unit",
-    "test:e2e": "node scripts/build.mjs && playwright test"
+    "test:e2e": "node scripts/site.mjs --preview && playwright test"
   }
 }

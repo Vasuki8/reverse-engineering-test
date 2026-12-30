@@ -17,6 +17,13 @@ interface Match {
   end: number;
 }
 
+/** Firefox before version 140 can't color matches, so there the current one is selected instead. */
+const canPaint = 'highlights' in CSS;
+const clearPaint = (): void => {
+  if (canPaint) CSS.highlights.clear();
+  else getSelection()?.removeAllRanges();
+};
+
 /** Search across all pages, highlighting matches without altering the page. */
 export class Find {
   readonly #bar = $('find-bar');
@@ -64,7 +71,7 @@ export class Find {
     this.#bar.hidden = true;
     this.#matches = [];
     this.#current = -1;
-    CSS.highlights.clear();
+    clearPaint();
     this.viewer.stage.focus();
   }
 
@@ -210,7 +217,12 @@ export class Find {
     ).then((list) => {
       if (run !== this.#run) return;
       const shown = list.filter((x) => x !== null);
-      CSS.highlights.clear();
+      clearPaint();
+      if (!canPaint) {
+        const found = shown.find((x) => x.active)?.range;
+        if (found) getSelection()?.setBaseAndExtent(found.startContainer, found.startOffset, found.endContainer, found.endOffset);
+        return;
+      }
       const all = new Highlight(...shown.filter((x) => !x.active).map((x) => x.range));
       const active = new Highlight(...shown.filter((x) => x.active).map((x) => x.range));
       active.priority = 1;

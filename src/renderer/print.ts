@@ -4,12 +4,25 @@ import { canvasBlob, drawPage } from './pictures';
 
 const DPI = 200;
 
+/** Removes the last printed pages, if they are still there. */
+let tidy = (): void => {};
+
 /** Prints the document as it would be saved, one picture per sheet. */
 export const printPdf = async (bytes: Uint8Array, password: string | undefined, progress: (done: number, total: number) => void): Promise<void> => {
+  tidy();
+  if (typeof window.print !== 'function') throw new Error('This browser can’t print. Save the PDF, then print it from another app.');
   const pdf = await openPdf(bytes, password);
   const urls: string[] = [];
   const rules: string[] = [];
   const container = $('print');
+  const used = new AbortController();
+  tidy = () => {
+    used.abort();
+    container.replaceChildren();
+    $('print-style').textContent = '';
+    for (const url of urls) URL.revokeObjectURL(url);
+    tidy = () => {};
+  };
   try {
     for (let i = 1; i <= pdf.numPages; i++) {
       progress(i, pdf.numPages);
@@ -29,12 +42,13 @@ export const printPdf = async (bytes: Uint8Array, password: string | undefined, 
       page.cleanup();
     }
     $('print-style').textContent = [...new Set(rules)].join('\n');
-    // Returns once the print window closes.
     window.print();
+    // Phones carry on here while their print window is still reading the pages, so keep them until the app is used again.
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, tidy, { capture: true, signal: used.signal });
+  } catch (error) {
+    tidy();
+    throw error;
   } finally {
-    container.replaceChildren();
-    $('print-style').textContent = '';
-    for (const url of urls) URL.revokeObjectURL(url);
     await closePdf(pdf);
   }
 };

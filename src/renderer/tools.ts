@@ -111,8 +111,16 @@ const SIGNS: Record<'check' | 'cross', [number, number][][]> = {
 const SIGN_SIZE = 12;
 
 const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
-  const position = document.caretPositionFromPoint?.(x, y);
-  return position?.offsetNode.nodeType === Node.TEXT_NODE ? { node: position.offsetNode, offset: position.offset } : null;
+  let found: { node: Node; offset: number } | null = null;
+  if ('caretPositionFromPoint' in document) {
+    const position = document.caretPositionFromPoint(x, y);
+    found = position && { node: position.offsetNode, offset: position.offset };
+  } else {
+    // Safari's older name for it
+    const range = (document as Document).caretRangeFromPoint(x, y);
+    found = range && { node: range.startContainer, offset: range.startOffset };
+  }
+  return found?.node.nodeType === Node.TEXT_NODE ? found : null;
 };
 
 type Drag =

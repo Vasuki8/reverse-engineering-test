@@ -1,5 +1,3 @@
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 export { expect };
@@ -85,7 +83,7 @@ export class App {
     });
   }
 
-  async start(address = pathToFileURL(path.resolve('dist/youkeeppdf.html')).href): Promise<void> {
+  async start(address = '/editor/'): Promise<void> {
     await this.page.addInitScript(fakeDisk);
     await this.page.goto(address);
   }
@@ -121,6 +119,12 @@ export class App {
     await expect(this.sheet(1).locator('.textLayer .endOfContent')).toBeAttached();
   }
 
+  /** Presses a shortcut the way this computer writes it: with ⌘ on a Mac. */
+  async press(keys: string): Promise<void> {
+    const mac = await this.page.evaluate(() => navigator.userAgent.includes('Mac'));
+    await this.page.keyboard.press(mac ? keys.replace('Control', 'Meta') : keys);
+  }
+
   async read(name: string): Promise<Uint8Array> {
     return Uint8Array.from(Buffer.from(await this.page.evaluate((n) => window.disk[n]!.bytes, name), 'base64'));
   }
@@ -129,7 +133,7 @@ export class App {
     const writes = (): Promise<number> =>
       this.page.evaluate(() => Object.values(window.disk).reduce((sum, file) => sum + file.writes, 0));
     const before = await writes();
-    await this.page.keyboard.press('Control+s');
+    await this.press('Control+s');
     await expect.poll(writes).toBe(before + 1);
     await this.idle();
     await expect(this.page.locator('#doc-state')).toBeEmpty();
@@ -181,6 +185,6 @@ export const test = base.extend<{ app: App }>({
     await use(app);
     // Every test also proves that nothing went wrong quietly and nothing left the page.
     expect(app.problems).toEqual([]);
-    expect(app.requests.filter((url) => !url.endsWith('/dist/youkeeppdf.html'))).toEqual([]);
+    expect(app.requests.filter((url) => !url.endsWith('/editor/'))).toEqual([]);
   },
 });

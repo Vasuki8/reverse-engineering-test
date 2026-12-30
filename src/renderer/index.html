@@ -11,7 +11,7 @@
 <style>{{css}}</style>
 <style id="print-style"></style>
 </head>
-<body data-open="false" spellcheck="false"{{body}}>
+<body data-open="false" spellcheck="false">
 <header class="bar">
   <button type="button" class="icon" id="toggle-pages" title="Show or hide the side panel (Ctrl+B)" aria-label="Side panel" aria-pressed="true" data-icon="PanelLeft" data-needs-doc></button>
   <button type="button" class="labelled" data-command="open" title="Open PDFs or pictures (Ctrl+O)" data-icon="FolderOpen"><span>Open</span></button>
@@ -165,7 +165,7 @@
       <h2 id="task-title">Drop a PDF here</h2>
       <p id="task-detail">Mark it up, fill it in, sign it, or rearrange its pages.</p>
       <button type="button" class="primary big" id="task-start">Choose a PDF</button>
-      <p class="local"><span data-icon="ShieldCheck"></span> Your files stay on this computer. Nothing is uploaded.</p>
+      <p class="local"><span data-icon="ShieldCheck"></span> Your files stay on this device. Nothing is uploaded.</p>
       <h3 id="tasks-title">Or start with a job</h3>
       <ul id="tasks" aria-labelledby="tasks-title">
         <li><button type="button" data-task="sign" data-icon="Signature">Sign</button></li>
@@ -229,10 +229,6 @@
 <dialog id="signature-dialog" aria-labelledby="signature-title">
   <form method="dialog" id="signature-form">
     <h1 id="signature-title">Your signature</h1>
-    <div id="signature-saved-group">
-      <h2>Saved</h2>
-      <div id="signature-saved"></div>
-    </div>
     <div role="tablist" aria-label="How to sign">
       <button type="button" role="tab" data-mode="draw" id="tab-draw" aria-controls="signature-body">Draw</button>
       <button type="button" role="tab" data-mode="type" id="tab-type" aria-controls="signature-body">Type</button>
@@ -252,7 +248,6 @@
         <button type="button" id="signature-clear" data-for="draw">Clear</button>
       </div>
     </div>
-    <label class="choice"><input id="signature-keep" type="checkbox"> Remember in this browser. Don’t use this on a shared computer.</label>
     <p class="error" id="signature-error" role="alert"></p>
     <p class="hint">This adds a picture of your signature. It isn’t a certificate-based digital signature.</p>
     <div class="actions">
@@ -369,6 +364,18 @@
 </dialog>
 
 <div id="print" aria-hidden="true"></div>
+<div id="too-old" hidden>
+  <h1>Please update your browser</h1>
+  <p>This version is too old to run the editor. Install the latest update for your browser or device, or open this page in a current version of Chrome, Edge, Firefox or Safari.</p>
+</div>
+<noscript><div id="no-script">The editor needs JavaScript. Turn it on for this site, then reload the page.</div></noscript>
+<script id="check">
+(function () {
+  // Plain old JavaScript, so that old browsers can run it.
+  var ok = window.CSS && CSS.supports && CSS.supports('color', 'light-dark(#000, #fff)') && CSS.supports('width', 'round(down, 1px, 1px)') && 'popover' in HTMLElement.prototype && 'checkVisibility' in Element.prototype && 'withResolvers' in Promise;
+  if (!ok) document.getElementById('too-old').hidden = false;
+})();
+</script>
 <script type="text/plain" id="embedded">{{embedded}}</script>
 <script>{{js}}</script>
 </body>

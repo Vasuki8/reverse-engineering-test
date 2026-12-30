@@ -1,0 +1,247 @@
+import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { describe, expect, it } from 'vitest';
+import { buildPdf } from '../../src/engine/build';
+import { MARK_KEY } from '../../src/engine/draw';
+import { inspectPdf, parseMark } from '../../src/engine/inspect';
+import { chunkPages, parseRanges } from '../../src/engine/ranges';
+import { encodeWinAnsi } from '../../src/engine/winansi';
+import { addOutline, decompress, input, makePdf, oneOfEach, open, page, qpdfCheck, RED_PNG, texts } from './helpers';
+
+describe('pages', () => {
+  it('reorders, deletes, duplicates and adds blank pages', async () => {
+    const bytes = await (await makePdf('A', 4)).save();
+    const out = await buildPdf(
+      input(bytes, [
+        page('main', 3),
+        page('main', 0),
+        { id: 'blank', source: null, size: { w: 300, h: 200 }, rotation: 0, marks: [] },
+        page('main', 0),
+      ]),
+    );
+    qpdfCheck(out);
+    expect(await texts(out)).toEqual(['A page 4', 'A page 1', '', 'A page 1']);
+    const pdf = await open(out);
+    expect((await pdf.getPage(1)).view).toEqual([0, 0, 404, 500]);
+    expect((await pdf.getPage(3)).view).toEqual([0, 0, 300, 200]);
+  });
+
+  it('merges another file at any position', async () => {
+    const a = await (await makePdf('A', 2)).save();
+    const b = await (await makePdf('B', 3)).save();
+    const out = await buildPdf({
+      sources: [{ id: 'main', bytes: a }, { id: 'b', bytes: b }],
+      pages: [page('main', 0), page('b', 2), page('b', 0), page('main', 1)],
+      rasters: {},
+    });
+    qpdfCheck(out);
+    expect(await texts(out)).toEqual(['A page 1', 'B page 3', 'B page 1', 'A page 2']);
+  });
+
+  it('adds rotation on top of the page’s own', async () => {
+    const doc = await makePdf('A', 2);
+    doc.getPage(0).node.set(PDFName.of('Rotate'), doc.context.obj(270));
+    const out = await buildPdf(input(await doc.save(), [page('main', 0, { rotation: 180 }), page('main', 1, { rotation: 90 })]));
+    const pdf = await open(out);
+    expect((await pdf.getPage(1)).rotate).toBe(90);
+    expect((await pdf.getPage(2)).rotate).toBe(90);
+  });
+
+  it('keeps settings that pages inherit from their parent', async () => {
+    const doc = await makePdf('A', 2);
+    const tree = doc.catalog.Pages();
+    for (const p of doc.getPages()) p.node.delete(PDFName.of('MediaBox'));
+    tree.set(PDFName.of('MediaBox'), doc.context.obj([0, 0, 321, 654]));
+    tree.set(PDFName.of('Rotate'), doc.context.obj(90));
+    const out = await buildPdf(input(await doc.save(), [page('main', 1), page('main', 0)]));
+    const first = await (await open(out)).getPage(1);
+    expect(first.view).toEqual([0, 0, 321, 654]);
+    expect(first.rotate).toBe(90);
+  });
+
+  it('does not leave deleted pages or their bookmarks in the file', async () => {
+    const doc = await makePdf('Secret', 3);
+    addOutline(doc, [
+      { title: 'Keep one', page: 0 },
+      { title: 'Hidden chapter', page: 1 },
+      { title: 'Keep three', page: 2 },
+    ]);
+    const before = await doc.save();
+    expect(decompress(before)).toContain('Secret page 2');
+
+    const out = await buildPdf(input(before, [page('main', 0), page('main', 2)]));
+    qpdfCheck(out);
+    expect(decompress(out)).not.toContain('Secret page 2');
+    expect(decompress(out)).toContain('Secret page 3');
+    const outline = await (await open(out)).getOutline();
+    expect(outline.map((o) => o.title)).toEqual(['Keep one', 'Keep three']);
+  });
+});
+
+const formPdf = async (): Promise<Uint8Array> => {
+  const doc = await makePdf('Form', 2);
+  const form = doc.getForm();
+  const name = form.createTextField('person.name');
+  name.setText('Asha');
+  name.addToPage(doc.getPage(0), { x: 50, y: 300, width: 150, height: 24 });
+  const city = form.createTextField('person.city');
+  city.setText('Surat');
+  city.addToPage(doc.getPage(1), { x: 50, y: 300, width: 150, height: 24 });
+  const agree = form.createCheckBox('agree');
+  agree.addToPage(doc.getPage(1), { x: 50, y: 250, width: 16, height: 16 });
+  agree.check();
+  return doc.save();
+};
+
+describe('forms', () => {
+  it('keeps fields on kept pages and removes those on deleted ones', async () => {
+    const out = await buildPdf(input(await formPdf(), [page('main', 1)]));
+    qpdfCheck(out);
+    const fields = (await PDFDocument.load(out)).getForm().getFields().map((f) => f.getName());
+    expect(fields).toEqual(['person.city', 'agree']);
+    expect(decompress(out)).not.toMatch(/Asha|41736861|0041007300680061/i);
+  });
+
+  it('bakes field values into merged and duplicated pages', async () => {
+    const main = await (await makePdf('A', 1)).save();
+    const out = await buildPdf({
+      sources: [{ id: 'main', bytes: main }, { id: 'form', bytes: await formPdf() }],
+      pages: [page('main', 0), page('form', 1)],
+      rasters: {},
+    });
+    qpdfCheck(out);
+    expect((await texts(out))[1]).toContain('Surat');
+    expect(await (await (await open(out)).getPage(2)).getAnnotations()).toEqual([]);
+  });
+
+  it('leaves the original fillable when a form page is duplicated', async () => {
+    const out = await buildPdf(input(await formPdf(), [page('main', 0), page('main', 0), page('main', 1)]));
+    qpdfCheck(out);
+    const pdf = await open(out);
+    expect(await (await pdf.getPage(1)).getAnnotations()).toHaveLength(1);
+    expect(await (await pdf.getPage(2)).getAnnotations()).toHaveLength(0);
+    expect((await texts(out))[1]).toContain('Asha');
+  });
+});
+
+describe('marks', () => {
+  it('writes standard annotations other apps understand', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const out = await buildPdf(input(bytes, [page('main', 0, { marks: oneOfEach })]));
+    qpdfCheck(out);
+    const list = await (await (await open(out)).getPage(1)).getAnnotations();
+    expect(list.map((a) => a.subtype)).toEqual([
+      'Highlight', 'Underline', 'StrikeOut', 'Ink', 'Square', 'Circle', 'Line', 'Line', 'FreeText', 'Text',
+    ]);
+    expect(list.every((a) => a.hasAppearance)).toBe(true);
+    expect(list.at(-1).contentsObj.str).toBe('Check this ✓ हिन्दी');
+  });
+
+  it('reopens its own marks as editable, without leaving a copy behind', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const saved = await buildPdf(input(bytes, [page('main', 0, { marks: oneOfEach })]));
+    const { marks, bytes: stripped } = await inspectPdf(saved);
+    const plain = (m: object) => ({ ...m, id: '' });
+    expect(marks[0]!.map(plain)).toEqual(oneOfEach.map(plain));
+    expect(await (await (await open(stripped)).getPage(1)).getAnnotations()).toEqual([]);
+
+    const again = await buildPdf(input(stripped, [page('main', 0, { marks: marks[0]! })]));
+    expect(await (await (await open(again)).getPage(1)).getAnnotations()).toHaveLength(oneOfEach.length);
+  });
+
+  it('leaves a mark alone if another app has since changed it', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const saved = await buildPdf(input(bytes, [page('main', 0, { marks: [oneOfEach[4]!] })]));
+    const doc = await PDFDocument.load(saved);
+    const annot = doc.getPage(0).node.Annots()!.lookup(0) as unknown as { set(k: PDFName, v: unknown): void };
+    annot.set(PDFName.of('Rect'), doc.context.obj([10, 10, 50, 50]));
+    const edited = await doc.save();
+    const result = await inspectPdf(edited);
+    expect(result.marks).toEqual({});
+    expect(result.bytes).toBe(edited);
+  });
+
+  it('bakes signatures into the page', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const out = await buildPdf(
+      input(bytes, [
+        page('main', 0, {
+          marks: [{ id: 's', type: 'image', color: '#000000', png: RED_PNG, rot: 90, rect: { x: 50, y: 50, w: 40, h: 120 } }],
+        }),
+      ]),
+    );
+    qpdfCheck(out);
+    expect(await (await (await open(out)).getPage(1)).getAnnotations()).toEqual([]);
+    expect(decompress(out)).toMatch(/\/Subtype \/Image/);
+    expect(await texts(out)).toEqual(['A page 1']);
+  });
+
+  it('rejects malformed marks from untrusted files', () => {
+    const ok = { type: 'rect', color: '#112233', width: 2, rect: { x: 1, y: 1, w: 5, h: 5 } };
+    expect(parseMark(JSON.stringify(ok))).toMatchObject(ok);
+    for (const bad of [
+      '{',
+      'null',
+      '[]',
+      JSON.stringify({ ...ok, color: 'red;background:url(x)' }),
+      JSON.stringify({ ...ok, width: 1e9 }),
+      JSON.stringify({ ...ok, rect: { x: 1, y: 1, w: null, h: 5 } }),
+      JSON.stringify({ ...ok, type: 'image', png: 'data:image/png;base64,AAAA', rot: 0 }),
+      JSON.stringify({ ...ok, type: 'ink', strokes: [[{ x: 'a', y: 1 }]] }),
+    ]) {
+      expect(parseMark(bad)).toBeNull();
+    }
+    expect(MARK_KEY).toBe('PagewrightMark');
+  });
+});
+
+describe('protected files', () => {
+  const all = { annotate: true, fill: true, assemble: true, print: true, copy: true };
+  const protectedPdf = async (userPassword: string, permissions = {}): Promise<Uint8Array> => {
+    const doc = await makePdf('Locked', 2);
+    doc.encrypt({ userPassword, ownerPassword: 'owner-secret', permissions });
+    return doc.save();
+  };
+
+  it('keeps the password on the saved copy', async () => {
+    const bytes = await protectedPdf('letmein');
+    const out = await buildPdf({
+      sources: [{ id: 'main', bytes, password: 'letmein' }],
+      pages: [page('main', 1, { marks: [oneOfEach[4]!] })],
+      rasters: {},
+      protect: { password: 'letmein', permissions: all },
+    });
+    qpdfCheck(out, 'letmein');
+    await expect(open(out)).rejects.toThrow(/password/i);
+    expect(await texts(out, 'letmein')).toEqual(['Locked page 2']);
+  });
+
+  it('keeps the author’s limits on a file that opens without a password', async () => {
+    const bytes = await protectedPdf('', { annotating: true });
+    const out = await buildPdf({
+      ...input(bytes, [page('main', 0, { marks: [oneOfEach[4]!] }), page('main', 1)]),
+      protect: { password: '', permissions: { ...all, assemble: false, copy: false, fill: false, print: false } },
+    });
+    qpdfCheck(out);
+    const limits = await (await open(out)).getPermissions();
+    expect(limits).toContain(32); // annotate
+    expect(limits).not.toContain(8); // modify
+    expect(limits).not.toContain(16); // copy
+  });
+});
+
+describe('text helpers', () => {
+  it('encodes Western text and declines the rest', () => {
+    expect(encodeWinAnsi('€5 – “ok”')).toEqual(Uint8Array.from([0x80, 0x35, 0x20, 0x96, 0x20, 0x93, 0x6f, 0x6b, 0x94]));
+    expect(encodeWinAnsi('नमस्ते')).toBeNull();
+    expect(encodeWinAnsi('→')).toBeNull();
+  });
+
+  it('parses page ranges', () => {
+    expect(parseRanges('1-3, 5', 6)).toEqual([[0, 1, 2], [4]]);
+    expect(parseRanges('4-', 6)).toEqual([[3, 4, 5]]);
+    for (const bad of ['', '0', '7', '3-1', 'x', '-', '2-9']) expect(() => parseRanges(bad, 6)).toThrow();
+    expect(chunkPages(5, 2)).toEqual([[0, 1], [2, 3], [4]]);
+    expect(() => chunkPages(5, 0)).toThrow();
+  });
+});
+

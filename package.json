@@ -1,0 +1,27 @@
+{
+  "name": "pagewright",
+  "version": "0.1.0",
+  "description": "A PDF editor that runs in Chrome from a single HTML file. Documents never leave the computer.",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Pagewright",
+  "devDependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "@fontsource/caveat": "6.0.2",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "lucide": "1.97.0",
+    "pdfjs-dist": "6.5.438",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "vitest run --dir tests/unit",
+    "test:e2e": "node scripts/build.mjs && playwright test"
+  }
+}

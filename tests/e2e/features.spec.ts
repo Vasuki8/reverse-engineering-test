@@ -39,11 +39,13 @@ const look = (page: Page, bytes: Uint8Array, points: [number, number][]): Promis
     [Buffer.from(bytes).toString('base64'), points] as const,
   );
 
-const pictures = async (app: App, page: Page, type: string, dpi: string): Promise<void> => {
+const pictures = async (app: App, page: Page, type: string, dpi: string, file: string): Promise<void> => {
   await app.menu('Save pages as pictures');
   await page.locator('#pictures-dialog select[name=type]').selectOption(type);
   await page.locator('#pictures-dialog select[name=dpi]').selectOption(dpi);
   await page.getByRole('button', { name: 'Save pictures' }).click();
+  // The app isn't busy yet in the moment the window closes, so wait for the file itself.
+  await expect.poll(() => page.evaluate((name) => window.disk[name]?.writes ?? 0, file)).toBe(1);
   await app.idle();
 };
 
@@ -86,14 +88,14 @@ test('turns pictures into a PDF', async ({ app, page }) => {
 
 test('saves pages as pictures', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 3));
-  await pictures(app, page, 'png', '96');
+  await pictures(app, page, 'png', '96', 'a - pictures.zip');
   await expect(page.locator('#toast')).toContainText('Saved 3 pictures');
   const files = unzipSync(await app.read('a - pictures.zip'));
   expect(Object.keys(files)).toEqual(['a - page 1.png', 'a - page 2.png', 'a - page 3.png']);
   const second = await look(page, files['a - page 2.png']!, [[0.9, 0.9]]);
   expect(second).toEqual({ size: [536, 667], colors: [[255, 255, 255]] });
   await app.thumb(2).click();
-  await pictures(app, page, 'jpg', '150');
+  await pictures(app, page, 'jpg', '150', 'a - page 2.jpg');
   expect((await look(page, await app.read('a - page 2.jpg'), [])).size).toEqual([838, 1042]);
 });
 
@@ -154,7 +156,7 @@ test('blacks out text so that it is gone from the saved file', async ({ app, pag
   await app.ready();
   await app.thumb(2).click();
   await expect(app.sheet(2).locator('.marks.over > *')).toHaveCount(1);
-  await pictures(app, page, 'png', '96');
+  await pictures(app, page, 'png', '96', 'a - page 2.png');
   const [cx, cy] = at(box.x + box.width / 2, box.y + box.height / 2);
   const { colors } = await look(page, await app.read('a - page 2.png'), [[cx, cy], [0.5, 0.95]]);
   expect(Math.max(...colors[0]!)).toBeLessThan(12);

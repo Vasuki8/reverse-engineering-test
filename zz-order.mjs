@@ -1,0 +1,1 @@
+export default class { onTestEnd(t, r) { console.log(`W${r.workerIndex} ${r.startTime.toISOString().slice(14, 23)} ${r.duration}ms ${r.status} ${t.title.slice(0, 60)}`); for (const o of [...r.stdout]) console.log('   ', String(o).slice(0, 900)); } }

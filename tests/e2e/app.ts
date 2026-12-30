@@ -85,7 +85,14 @@ export class App {
 
   async start(address = '/editor/'): Promise<void> {
     await this.page.addInitScript(fakeDisk);
-    await this.page.goto(address);
+    const seen: string[] = []; const t = Date.now();
+    for (const e of ['request', 'response', 'requestfinished', 'requestfailed', 'domcontentloaded', 'load', 'crash', 'framenavigated', 'dialog'] as const) this.page.on(e as 'load', () => void seen.push(`${e}@${Date.now() - t}`));
+    try { await this.page.goto(address, { timeout: 12000 }); } catch (error) {
+      const ask = <T>(p: Promise<T>): Promise<unknown> => Promise.race([p, new Promise((r) => setTimeout(() => r('no answer'), 2500))]).catch((x: Error) => x.message.split('\n')[0]);
+      console.log('HUNG', seen.join(' '), JSON.stringify(await ask(this.page.evaluate(() => [location.href, document.readyState, document.documentElement.outerHTML.length, [...document.scripts].map((x) => x.id)]))));
+      const other = await this.page.context().newPage(); console.log('second page in the same context:', await ask(other.goto('/robots.txt').then((r) => r!.status())), 'editor again:', await ask(other.goto(address, { waitUntil: 'commit' }).then((r) => r!.status())));
+      throw error;
+    }
   }
 
   async put(name: string, bytes: Uint8Array): Promise<void> {

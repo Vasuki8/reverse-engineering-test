@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{csp}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Pagewright</title>
+<link rel="icon" href="{{icon}}">
+<style>{{css}}</style>
+<style id="print-style"></style>
+</head>
+<body data-open="false" spellcheck="false">
+<header class="bar">
+  <button type="button" class="icon" id="toggle-pages" title="Show or hide pages (Ctrl+B)" aria-label="Pages" aria-pressed="true" data-icon="PanelLeft" data-needs-doc></button>
+  <button type="button" class="labelled" data-command="open" title="Open a PDF (Ctrl+O)" data-icon="FolderOpen"><span>Open</span></button>
+  <button type="button" class="labelled" data-command="save" title="Save (Ctrl+S)" data-icon="Save" data-needs-doc><span>Save</span></button>
+  <button type="button" class="icon" id="file-menu-button" aria-label="More file actions" title="More file actions" aria-haspopup="menu" aria-expanded="false" commandfor="file-menu" command="toggle-popover" data-icon="ChevronDown" data-needs-doc></button>
+  <div id="file-menu" popover="auto">
+    <div focusgroup="menu nomemory" aria-labelledby="file-menu-button">
+      <button type="button" data-command="save-as">Save as… <kbd>Ctrl+Shift+S</kbd></button>
+      <button type="button" data-command="print">Print… <kbd>Ctrl+P</kbd></button>
+      <button type="button" data-command="extract" data-needs-arrange>Save selected pages as PDF…</button>
+      <button type="button" data-command="split" data-needs-arrange>Split into several PDFs…</button>
+      <button type="button" data-command="shortcuts">Keyboard shortcuts</button>
+      <button type="button" data-command="licenses">Open-source licenses</button>
+    </div>
+  </div>
+  <span class="rule" aria-hidden="true"></span>
+  <button type="button" class="icon" data-command="undo" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" data-icon="Undo2" disabled></button>
+  <button type="button" class="icon" data-command="redo" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo" data-icon="Redo2" disabled></button>
+  <h1 class="title"><span id="doc-name">Pagewright</span> <span id="doc-state"></span></h1>
+  <label class="page-jump" data-doc-only>Page <input id="page-number" inputmode="numeric" autocomplete="off" aria-label="Page number"> <span id="page-total"></span></label>
+  <button type="button" class="icon" data-command="zoom-out" title="Zoom out (Ctrl+−)" aria-label="Zoom out" data-icon="Minus" data-needs-doc></button>
+  <button type="button" class="zoom" id="zoom-level" data-command="zoom-fit" title="Fit width (Ctrl+9)" data-needs-doc>100%</button>
+  <button type="button" class="icon" data-command="zoom-in" title="Zoom in (Ctrl++)" aria-label="Zoom in" data-icon="Plus" data-needs-doc></button>
+  <button type="button" class="icon" data-command="find" title="Find (Ctrl+F)" aria-label="Find" data-icon="Search" data-needs-doc></button>
+</header>
+
+<main class="work">
+  <aside id="pages-panel" aria-label="Pages">
+    <div class="page-tools" role="toolbar" aria-label="Page actions" focusgroup="toolbar wrap">
+      <button type="button" class="icon" data-command="insert-pdf" title="Insert pages from another PDF" aria-label="Insert pages from another PDF" data-icon="FilePlus2" data-needs-arrange></button>
+      <button type="button" class="icon" data-command="insert-blank" title="Insert a blank page" aria-label="Insert a blank page" data-icon="SquarePlus" data-needs-arrange></button>
+      <button type="button" class="icon" data-command="duplicate" title="Duplicate" aria-label="Duplicate pages" data-icon="Copy" data-needs-arrange></button>
+      <button type="button" class="icon" data-command="rotate-right" title="Rotate right" aria-label="Rotate pages right" data-icon="RotateCw" data-needs-arrange></button>
+      <button type="button" class="icon" data-command="delete-pages" title="Delete" aria-label="Delete pages" data-icon="Trash2" data-needs-arrange></button>
+    </div>
+    <ol id="thumbs" role="listbox" aria-multiselectable="true" aria-label="Pages. Drag, or press Alt with the arrow keys, to reorder."></ol>
+    <p class="selection-note" id="selection-note" hidden></p>
+  </aside>
+
+  <section class="reader">
+    <div id="notices"></div>
+    <div id="stage" tabindex="-1" aria-label="Document"><div id="column" data-tool="select"></div></div>
+
+    <search id="find-bar" hidden>
+      <input id="find-input" type="search" placeholder="Find in document" aria-label="Find in document" autocomplete="off">
+      <span id="find-count" role="status"></span>
+      <button type="button" class="icon" id="find-previous" title="Previous (Shift+Enter)" aria-label="Previous match" data-icon="ChevronUp"></button>
+      <button type="button" class="icon" id="find-next" title="Next (Enter)" aria-label="Next match" data-icon="ChevronDown"></button>
+      <button type="button" class="icon" id="find-close" title="Close (Esc)" aria-label="Close find" data-icon="X"></button>
+    </search>
+
+    <div id="dock" hidden>
+      <div id="style-bar" role="group" aria-label="Appearance" hidden>
+        <div id="swatches" role="radiogroup" aria-label="Color"></div>
+        <label id="width-field">Thickness <input id="width" type="range" min="0.5" max="12" step="0.5"></label>
+        <label id="size-field">Size <select id="size"></select></label>
+        <button type="button" id="edit-mark">Edit text</button>
+        <button type="button" id="delete-mark" class="icon" title="Delete (Del)" aria-label="Delete annotation" data-icon="Trash2"></button>
+      </div>
+      <div id="tools" role="toolbar" aria-label="Tools" focusgroup="toolbar wrap">
+        <button type="button" class="icon" data-tool="select" title="Select (V)" aria-label="Select" data-icon="MousePointer2"></button>
+        <span role="separator" aria-orientation="vertical"></span>
+        <button type="button" class="icon" data-tool="highlight" title="Highlight (H)" aria-label="Highlight" data-icon="Highlighter"></button>
+        <button type="button" class="icon" data-tool="underline" title="Underline (U)" aria-label="Underline" data-icon="Underline"></button>
+        <button type="button" class="icon" data-tool="strike" title="Strike through (K)" aria-label="Strike through" data-icon="Strikethrough"></button>
+        <span role="separator" aria-orientation="vertical"></span>
+        <button type="button" class="icon" data-tool="draw" title="Draw (D)" aria-label="Draw" data-icon="Pencil"></button>
+        <button type="button" class="icon" data-tool="text" title="Add text (T)" aria-label="Add text" data-icon="Type"></button>
+        <button type="button" class="icon" data-tool="note" title="Comment (N)" aria-label="Comment" data-icon="MessageSquare"></button>
+        <span role="separator" aria-orientation="vertical"></span>
+        <button type="button" class="icon" data-tool="rect" title="Rectangle (R)" aria-label="Rectangle" data-icon="Square"></button>
+        <button type="button" class="icon" data-tool="ellipse" title="Ellipse (O)" aria-label="Ellipse" data-icon="Circle"></button>
+        <button type="button" class="icon" data-tool="line" title="Line (L)" aria-label="Line" data-icon="Slash"></button>
+        <button type="button" class="icon" data-tool="arrow" title="Arrow (A)" aria-label="Arrow" data-icon="ArrowUpRight"></button>
+        <span role="separator" aria-orientation="vertical"></span>
+        <button type="button" class="sign" data-tool="sign" title="Add your signature (S)" data-icon="Signature"><span>Sign</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="welcome">
+    <div class="welcome-inner">
+      <div class="sheets" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h2>Drop a PDF here</h2>
+      <p>Mark it up, fill it in, sign it, or rearrange its pages.</p>
+      <button type="button" class="primary big" data-command="open">Choose a PDF</button>
+      <p class="local"><span data-icon="ShieldCheck"></span> Your files stay on this computer. Nothing is uploaded.</p>
+    </div>
+  </section>
+  <div id="busy" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="busy-text"></span></div>
+</main>
+
+<div id="toast" popover="manual" role="status"></div>
+<div id="live" class="visually-hidden" aria-live="polite"></div>
+<input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+  <form method="dialog">
+    <h1 id="confirm-title"></h1>
+    <p id="confirm-detail"></p>
+    <div class="actions">
+      <button value="" autofocus>Cancel</button>
+      <button value="ok" id="confirm-ok" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="password-dialog" aria-labelledby="password-title">
+  <form method="dialog">
+    <h1 id="password-title">Password needed</h1>
+    <p id="password-name"></p>
+    <label>Password <input id="password-input" type="password" autocomplete="off" autofocus aria-describedby="password-error"></label>
+    <p class="error" id="password-error" hidden>That password didn’t work. Try again.</p>
+    <div class="actions">
+      <button type="submit" value="ok" class="primary">Open</button>
+      <button type="submit" value="" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="split-dialog" aria-labelledby="split-title">
+  <form method="dialog" id="split-form" novalidate>
+    <h1 id="split-title">Split into several PDFs</h1>
+    <label class="choice"><input type="radio" name="split-mode" value="every" checked> Every <input id="split-size" type="number" min="1" value="1" aria-label="Pages per file"> page(s)</label>
+    <label class="choice"><input type="radio" name="split-mode" value="ranges"> These ranges <input id="split-ranges" type="text" placeholder="1-3, 4-8, 9" aria-label="Page ranges, separated by commas" autocomplete="off"></label>
+    <p id="split-summary" role="status"></p>
+    <p class="error" id="split-error" role="alert"></p>
+    <p class="hint">You’ll get one ZIP file with the new PDFs inside.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Split</button>
+      <button value="">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="signature-dialog" aria-labelledby="signature-title">
+  <form method="dialog" id="signature-form">
+    <h1 id="signature-title">Your signature</h1>
+    <div id="signature-saved-group">
+      <h2>Saved</h2>
+      <div id="signature-saved"></div>
+    </div>
+    <div role="tablist" aria-label="How to sign">
+      <button type="button" role="tab" data-mode="draw" id="tab-draw" aria-controls="signature-body">Draw</button>
+      <button type="button" role="tab" data-mode="type" id="tab-type" aria-controls="signature-body">Type</button>
+      <button type="button" role="tab" data-mode="image" id="tab-image" aria-controls="signature-body">Picture</button>
+    </div>
+    <div id="signature-body" role="tabpanel">
+      <div data-for="draw" class="pad"><canvas id="signature-pad" width="1040" height="360" aria-label="Signature area"></canvas><span id="signature-hint">Sign here</span></div>
+      <label data-for="type">Your name <input id="signature-text" type="text" autocomplete="name" maxlength="80"></label>
+      <label data-for="image">Photo or scan of your signature <input id="signature-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <div data-for="type image" class="pad"><canvas id="signature-preview" width="1040" height="360" role="img" aria-label="Preview"></canvas></div>
+      <label data-for="image" class="choice"><input id="signature-clean" type="checkbox" checked> Remove the paper background</label>
+      <div data-for="draw type" class="signature-row">
+        <fieldset><legend class="visually-hidden">Ink</legend>
+          <label class="choice"><input type="radio" name="signature-ink" value="0" checked> Black</label>
+          <label class="choice"><input type="radio" name="signature-ink" value="1"> Blue</label>
+        </fieldset>
+        <button type="button" id="signature-clear" data-for="draw">Clear</button>
+      </div>
+    </div>
+    <label class="choice"><input id="signature-keep" type="checkbox"> Remember in this browser. Don’t use this on a shared computer.</label>
+    <p class="error" id="signature-error" role="alert"></p>
+    <p class="hint">This adds a picture of your signature. It isn’t a certificate-based digital signature.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Place on page</button>
+      <button value="" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" closedby="any">
+  <form method="dialog">
+    <h1 id="shortcuts-title">Keyboard shortcuts</h1>
+    <p class="hint">On a Mac, use ⌘ instead of Ctrl.</p>
+    <dl>
+      <div><dt>Select, highlight, underline, strike through</dt><dd><kbd>V</kbd> <kbd>H</kbd> <kbd>U</kbd> <kbd>K</kbd></dd></div>
+      <div><dt>Draw, text, comment, sign</dt><dd><kbd>D</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>S</kbd></dd></div>
+      <div><dt>Rectangle, ellipse, line, arrow</dt><dd><kbd>R</kbd> <kbd>O</kbd> <kbd>L</kbd> <kbd>A</kbd></dd></div>
+      <div><dt>Move or delete an annotation</dt><dd><kbd>Arrows</kbd> <kbd>Del</kbd></dd></div>
+      <div><dt>Move pages in the page list</dt><dd><kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd></dd></div>
+      <div><dt>Open, save, save as, print</dt><dd><kbd>Ctrl+O</kbd> <kbd>Ctrl+S</kbd> <kbd>Ctrl+Shift+S</kbd> <kbd>Ctrl+P</kbd></dd></div>
+      <div><dt>Undo, redo</dt><dd><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd></dd></div>
+      <div><dt>Find, next match, previous match</dt><dd><kbd>Ctrl+F</kbd> <kbd>Enter</kbd> <kbd>Shift+Enter</kbd></dd></div>
+      <div><dt>Zoom in, out, fit width</dt><dd><kbd>Ctrl++</kbd> <kbd>Ctrl+−</kbd> <kbd>Ctrl+9</kbd></dd></div>
+    </dl>
+    <div class="actions"><button class="primary" autofocus>Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="licenses-dialog" aria-labelledby="licenses-title" closedby="any">
+  <form method="dialog">
+    <h1 id="licenses-title">Open-source licenses</h1>
+    <pre id="licenses-text" tabindex="0"></pre>
+    <div class="actions"><button class="primary" autofocus>Close</button></div>
+  </form>
+</dialog>
+
+<div id="print" aria-hidden="true"></div>
+<script type="text/plain" id="embedded">{{embedded}}</script>
+<script>{{js}}</script>
+</body>
+</html>

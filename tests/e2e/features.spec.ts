@@ -229,6 +229,7 @@ test('adds a password and takes it away again', async ({ app, page }) => {
   await app.ready();
   await app.menu('Password');
   await page.getByRole('button', { name: 'Remove password' }).click();
+  await expect(page.locator('#doc-state')).toContainText('Edited');
   await app.save();
   expect(await texts(await app.read('a.pdf'))).toEqual(['A page 1', 'A page 2']);
 });

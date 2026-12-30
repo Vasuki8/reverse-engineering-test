@@ -153,13 +153,31 @@ test('has menus that open next to their button and stay on the screen', async ({
 test('fits the screen before and after opening a file', async ({ editor, page }) => {
   const overflow = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(await overflow()).toBeLessThanOrEqual(0);
-  await editor.open({ name: 'a.pdf', bytes: await (await makePdf('A', 2)).save() });
+  const doc = await makePdf('A', 2);
+  // Wide enough that the zoom isn't held back by its upper limit
+  for (const sheet of doc.getPages()) sheet.setSize(900, 1200);
+  await editor.open({ name: 'a.pdf', bytes: await doc.save() });
   expect(await overflow()).toBeLessThanOrEqual(0);
   const dock = (await page.locator('#tools').boundingBox())!;
   const { width, height } = page.viewportSize()!;
   expect(dock.x).toBeGreaterThanOrEqual(0);
   expect(dock.x + dock.width).toBeLessThanOrEqual(width);
   expect(dock.y + dock.height).toBeLessThanOrEqual(height);
+
+  // The page fills the space there is, with the side panel open and closed.
+  const fills = async (): Promise<void> => {
+    await expect.poll(() => page.evaluate(() => {
+      const stage = document.getElementById('stage')!;
+      const { left, right } = document.querySelector('#column .page')!.getBoundingClientRect();
+      const from = stage.getBoundingClientRect().left;
+      return [left - from, from + stage.clientWidth - right].every((margin) => margin >= 0 && margin <= 21) && stage.scrollWidth <= stage.clientWidth;
+    })).toBe(true);
+  };
+  await fills();
+  const before = (await editor.sheet(1).boundingBox())!.width;
+  await editor.press(page.locator('#toggle-pages'));
+  await fills();
+  if (width > 720) expect((await editor.sheet(1).boundingBox())!.width).toBeGreaterThan(before + 100);
 });
 
 test('asks people with an old browser to update it', async ({ page }) => {

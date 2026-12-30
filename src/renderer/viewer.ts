@@ -101,8 +101,8 @@ export class Viewer {
   #fitZoom(): number {
     const sizes = [...this.views.values()].map((v) => v.naturalSize);
     if (!sizes.length) return 1;
-    // Narrow screens can't spare a wide margin.
-    const gap = this.stage.clientWidth < 600 ? 8 : GAP;
+    // Narrow screens have a smaller margin.
+    const gap = parseFloat(getComputedStyle(this.column).paddingInlineStart);
     const across = (this.stage.clientWidth - 2 * gap) / Math.max(...sizes.map((s) => s.width));
     const down = (this.stage.clientHeight - 2 * GAP) / Math.max(...sizes.map((s) => s.height));
     return Math.min(2, Math.max(0.1, this.fit === 'page' ? Math.min(across, down) : across));

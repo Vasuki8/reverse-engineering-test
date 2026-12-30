@@ -1,7 +1,7 @@
 /** Shows dist/site at http://localhost:4173, with the same headers the real host will send. */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, posix } from 'node:path';
 
 const root = process.argv[2] ?? 'dist/site';
 const port = Number(process.argv[3] ?? 4173);
@@ -16,7 +16,7 @@ const rules = readFileSync(join(root, '_headers'), 'utf8')
   });
 
 createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
+  const path = posix.normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
   for (const { prefix, headers } of rules) if (path.startsWith(prefix)) for (const [key, value] of headers) response.setHeader(key, value);
   let file = join(root, path);
   if (existsSync(file) && statSync(file).isDirectory()) {

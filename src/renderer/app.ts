@@ -39,6 +39,7 @@ const ICONS = {
 
 const ALL_ALLOWED: Limits = { annotate: true, fill: true, assemble: true, print: true, copy: true };
 const mac = /Mac/i.test(navigator.userAgent);
+const touch = matchMedia('(pointer: coarse)').matches;
 
 const editor = new Editor();
 
@@ -400,7 +401,7 @@ const taskInAddress = (): string => {
 const showTask = (): void => {
   const { title, detail, button } = TASKS[taskInAddress()]!;
   // Nobody can drop a file on a phone.
-  $('task-title').textContent = matchMedia('(pointer: coarse)').matches ? title.replace('Drop', 'Open').replace(' here', '') : title;
+  $('task-title').textContent = touch ? title.replace('Drop', 'Open').replace(' here', '') : title;
   $('task-detail').textContent = detail;
   $('task-start').textContent = button;
 };
@@ -937,7 +938,7 @@ const refreshTools = (): void => {
   $('shapes-button').classList.toggle('on', !!shape);
   $('shapes-button').setAttribute('aria-label', shape ? `Shapes and lines, ${shape} chosen` : 'Shapes and lines');
   const hint = mark ? '' : (HINTS[tools.tool] ?? '');
-  $('tool-hint').textContent = hint;
+  $('tool-hint').textContent = touch ? hint.replace('Click', 'Tap') : hint;
   $('tool-hint').hidden = !hint;
   $('style-bar').hidden = !limits().annotate || (!style && !mark && !hint);
   $('delete-mark').hidden = !mark;

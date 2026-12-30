@@ -230,7 +230,7 @@ kbd {
 .dragging-pages, .dragging-pages * { cursor: grabbing !important; }
 .selection-note { margin: 0; padding: 8px 12px; border-block-start: 1px solid var(--line); color: var(--soft); font-size: 12.5px; text-align: center; }
 
-.reader { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.reader { grid-column: 2; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
 #stage { overflow: auto; outline: none; }
 #column { display: grid; justify-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 20px 20px 120px; }
 
@@ -401,8 +401,8 @@ kbd {
 #tasks svg { color: var(--accent); }
 .welcome-inner .home { margin: 26px 0 0; font-size: 14px; }
 .home a { color: var(--accent); }
-.welcome-inner .local { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 18px 0 0; font-size: 14px; }
-.local svg { width: 18px; height: 18px; color: var(--accent); }
+.welcome-inner .local { margin: 18px 0 0; font-size: 14px; text-wrap: balance; }
+.local svg { display: inline-block; width: 18px; height: 18px; margin-inline-end: 4px; vertical-align: -4px; color: var(--accent); }
 .sheets { position: relative; width: 104px; height: 124px; margin-inline: auto; }
 .sheets i { position: absolute; inset: 0; border: 1.5px solid var(--line); border-radius: 7px; background: var(--raised); transform-origin: 50% 100%; }
 .sheets i:nth-child(1) { rotate: -11deg; }

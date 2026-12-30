@@ -1,9 +1,6 @@
 # YouKeepPDF
 
-A PDF editor that runs in Chrome, where your PDFs never leave your computer. It comes in two forms:
-
-- **One HTML file** that you open yourself. It works offline, with no account, server or installation.
-- **A website** with the same editor, plus a home page and guides that can carry ads. See [Put it online](#put-it-online).
+A website for editing PDFs on a computer, tablet or phone, where the files never leave your device. The site has the editor, plus a home page and guides that can carry ads.
 
 The name hasn't been checked for trademark conflicts.
 
@@ -18,36 +15,37 @@ The name hasn't been checked for trademark conflicts.
 - **Finish:** page numbers, watermarks, and adding or removing a password.
 - **Get around:** page list, contents, a list of comments, find, and back and forward after a jump.
 
-## Use it
+## Try it
 
 ```bash
 npm ci
 ```
 
 ```bash
-npm run build
+npm run site:preview
 ```
 
-Then open `dist/youkeeppdf.html` in Chrome. You can copy that file anywhere.
+Then open http://localhost:4173. Boxes show where the ads would go.
 
-In Chrome and Edge, Save writes back to the file you opened, after Chrome asks for permission. Other browsers download a copy instead; only Chromium has been tested.
+## Browsers
+
+Chrome, Edge, Firefox and Safari work, in versions from mid-2024 on: Chrome and Edge 125, Firefox 125, and Safari and iOS 17.5. Older ones show a message asking to update.
+
+- **Chrome and Edge on a computer:** Save writes back to the file you opened, after the browser asks for permission.
+- **Everywhere else:** Save downloads a new copy. Those browsers don't let a website change a file.
+
+Phones may close a page in the background, and iPhones don't warn before a page with unsaved changes closes. Nothing is kept, so save before you switch apps.
 
 ## How your files stay private
 
-- Everything the app needs, fonts and PDF engine included, is inside the HTML file.
+- Everything the editor needs, fonts and PDF engine included, is inside its one page. Once it's open, it also works offline.
 - The page carries a [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP) that makes the browser refuse uploads and other background requests. Every browser test also fails if the page requests anything.
 - Links inside a PDF still open websites, in a new tab, when you click them.
-- Signatures are kept only if you tick "Remember in this browser". They go into Chrome's local storage, unencrypted. Other HTML files opened from your disk in the same Chrome profile may be able to read them. The website version doesn't offer this, because code from an ad network at the same address could read them too.
+- Nothing is stored in the browser, signatures included. Code from an ad network runs on other pages at the same address, and could read it.
 
 ## Put it online
 
 The website is a folder of plain files. The home page and guides can show ads. The editor never does: an ad's code could read the document that's open, and the page would have to allow outside connections.
-
-See it on your computer first, with boxes where the ads would go. Then open http://localhost:4173.
-
-```bash
-npm run site:preview
-```
 
 **1. Settings.** Fill in `site/config.json`. Everything in it ends up on the public site.
 
@@ -89,15 +87,14 @@ Leave the host's own analytics and script features off for `/editor/`. The edito
 
 | Command | What it does |
 |---|---|
-| `npm run build` | Builds `dist/youkeeppdf.html` |
 | `npm run site` | Builds the website in `dist/site` |
 | `npm run site:preview` | Builds the website without settings and shows it on your computer |
 | `npm run typecheck` | Checks types |
 | `npm test` | Tests the PDF engine |
-| `npm run test:e2e` | Builds, then tests the app and the website in Chromium |
+| `npm run test:e2e -- --project=chrome` | Builds the site and tests it in Chromium. `playwright.config.ts` lists the other browsers. |
 
 `site` holds the website's text and styles, and `site/editor-*.webp` are screenshots of the editor to replace when it changes. `src/engine` reads and writes PDFs with [pdf-lib](https://github.com/cantoo-scribe/pdf-lib) in a background worker. `src/renderer` is the interface and shows pages with [PDF.js](https://github.com/mozilla/pdf.js).
 
-`npm test` needs [qpdf](https://github.com/qpdf/qpdf) installed, to check saved files with a second PDF tool. The browser tests use it when it's there. GitHub runs the type check and both sets of tests on every push.
+`npm test` needs [qpdf](https://github.com/qpdf/qpdf) installed, to check saved files with a second PDF tool. The browser tests use it when it's there. On every push, GitHub runs the type check and both sets of tests: in Chrome and Firefox on Linux, Safari's engine on a Mac, and Edge on Windows. Phones and tablets are imitated, not real.
 
 The licenses of everything included are in the app, under Help.

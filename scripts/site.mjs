@@ -149,7 +149,7 @@ ${main}
     <ul>${guides.map((g) => `<li>${link(`/guides/${g.slug}/`, escape(g.name))}</li>`).join('')}</ul>
     <ul><li>${link('/about/', 'About and contact')}</li><li>${link('/privacy/', 'Privacy')}</li><li>${link('/terms/', 'Terms of use')}</li></ul>
   </nav>
-  <p>Your documents never leave your computer.</p>
+  <p>Your documents never leave your device.</p>
 </footer>
 </body>
 </html>
@@ -191,7 +191,7 @@ guides.forEach((guide, i) => {
       main: `<article class="prose">
 <p class="crumbs"><a href="/guides/">Guides</a></p>
 <h1>${guide.title}</h1>
-<p class="actions"><a class="button" href="/editor/#${guide.task}">${escape(guide.action)}</a> <span>Your file stays on your computer.</span></p>
+<p class="actions"><a class="button" href="/editor/#${guide.task}">${escape(guide.action)}</a> <span>Your file stays on your device.</span></p>
 ${fill(guide.body, { ad: ad(guideSlot) })}
 </article>
 ${ad(guideEndSlot)}

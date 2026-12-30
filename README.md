@@ -50,6 +50,8 @@ In Chrome and Edge, Save writes back to the file you opened, after Chrome asks f
 | `npm test` | Tests the PDF engine |
 | `npm run test:e2e` | Builds, then tests the app in Chromium |
 
-`src/engine` reads and writes PDFs with [pdf-lib](https://github.com/cantoo-scribe/pdf-lib) in a background worker. `src/renderer` is the interface and shows pages with [PDF.js](https://github.com/mozilla/pdf.js). If `qpdf` is installed, the tests also use it to check every saved file.
+`src/engine` reads and writes PDFs with [pdf-lib](https://github.com/cantoo-scribe/pdf-lib) in a background worker. `src/renderer` is the interface and shows pages with [PDF.js](https://github.com/mozilla/pdf.js).
+
+`npm test` needs [qpdf](https://github.com/qpdf/qpdf) installed, to check saved files with a second PDF tool. The browser tests use it when it's there. GitHub runs the type check and both sets of tests on every push.
 
 The licenses of everything included are in the app, under the arrow next to Save.

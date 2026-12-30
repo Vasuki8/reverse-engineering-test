@@ -15,6 +15,7 @@ import { loadPdf } from './inspect';
 import type { BuildInput, ImageMark, PageEntry, PagePicture } from './model';
 import { addRotation } from './model';
 import { pruneDroppedPages } from './prune';
+import { scrubDocument } from './scrub';
 import {
   annotations,
   detachFromParent,
@@ -103,17 +104,6 @@ const drawImages = async (
     ops.push(`q ${m.map((v) => v.toFixed(4)).join(' ')} cm ${w.toFixed(4)} 0 0 ${h.toFixed(4)} 0 0 cm /${name} Do Q`);
   }
   if (ops.length) drawOnPage(doc.context, node, xobjects, ops.join('\n'));
-};
-
-/** Removes document properties, attached files and app data, which can repeat what a page says. */
-const scrubDocument = (doc: PDFDocument): void => {
-  const { context, catalog } = doc;
-  delete context.trailerInfo.Info;
-  for (const key of ['Metadata', 'PieceInfo', 'AF', 'Collection']) catalog.delete(N(key));
-  const names = dictAt(catalog, 'Names');
-  for (const key of ['EmbeddedFiles', 'JavaScript']) names?.delete(N(key));
-  const form = dictAt(catalog, 'AcroForm');
-  form?.delete(N('XFA'));
 };
 
 /** Makes a new document with one picture on each page. */
@@ -208,9 +198,9 @@ export const buildPdf = async (input: BuildInput): Promise<Uint8Array> => {
     setAnnotations(context, node, refs);
   }
 
-  if (scrub) scrubDocument(doc);
   await doc.flush();
-  if (!sameOrder || scrub) sweep(context);
+  if (scrub) scrubDocument(doc, final, new Set(dropped.map((p) => p.ref)));
+  else if (!sameOrder) sweep(context);
   if (context.lookup(context.trailerInfo.Info) instanceof PDFDict) doc.setModificationDate(new Date());
 
   if (protect) {

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFString, type PDFRef } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { buildPdf, picturesToPdf } from '../../src/engine/build';
 import { MARK_KEY } from '../../src/engine/draw';
@@ -221,6 +221,85 @@ describe('marks', () => {
     expect(found(raw)).toEqual([]);
     expect(raw).not.toMatch(/EmbeddedFile|\/Info /);
     expect(raw.toLowerCase()).toContain(hex('Open one', 4));
+  });
+
+  it('leaves no trace in the less obvious places', async () => {
+    const doc = await makePdf('Shown', 3);
+    const { context, catalog } = doc;
+    const N = PDFName.of;
+    const text = (value: string): PDFString => PDFString.of(value);
+    const [one, two, three] = doc.getPages().map((p) => p.ref);
+    // One list of resources for every page, as scanners and some print drivers write it.
+    const shared = context.nextRef();
+    const form = (content: string, extra = {}): PDFRef =>
+      context.register(context.stream(content, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared, ...extra }));
+    const metadata = context.register(context.stream('leak-metadata', { Type: 'Metadata', Subtype: 'XML' }));
+    context.assign(
+      shared,
+      context.obj({
+        Font: { F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' } },
+        XObject: { Logo: form('0 0 5 5 re f /Inner#31 Do', { Metadata: metadata }), Inner1: form('1 1 2 2 re f % fine-inner'), Scan: form('(leak-scan) Tj') },
+      }),
+    );
+    doc.getPages().forEach((p, i) => {
+      p.node.set(N('Resources'), shared);
+      p.node.set(N('Contents'), context.register(context.stream(`BT /F1 12 Tf 50 400 Td (${i === 1 ? 'leak-text' : `fine-${i}`}) Tj ET ${i === 1 ? '/Scan Do' : '/Logo Do'}`)));
+    });
+    doc.getPage(0).node.set(N('PieceInfo'), context.obj({ App: { Private: text('leak-private') } }));
+    // A tagged paragraph that runs from page 1 to page 2, and one that is only on page 3
+    const words = (page: unknown, id: number) => ({ Type: 'MCR', Pg: page, MCID: id });
+    const element = (value: object): PDFRef => context.register(context.obj(value as never));
+    const crossing = element({ Type: 'StructElem', S: 'P', ActualText: text('leak-actual'), K: [words(one, 0), words(two, 0)] });
+    const section = element({ Type: 'StructElem', S: 'Sect', Alt: text('leak-alt'), K: [crossing] });
+    const other = element({ Type: 'StructElem', S: 'P', ActualText: text('fine-actual'), K: [words(three, 0)] });
+    const loose = element({ Type: 'StructElem', S: 'Figure', Alt: text('leak-loose') });
+    catalog.set(N('StructTreeRoot'), element({ Type: 'StructTreeRoot', K: [section, other, loose] }));
+    const link = (dest: string) => ({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9], Dest: text(dest) });
+    doc.getPage(0).node.set(N('Annots'), context.obj([link('fine-dest'), link('leak-dest')] as never));
+    catalog.set(N('Names'), context.obj({ Dests: { Names: [text('fine-dest'), [three, 'Fit'], text('leak-dest'), [two, 'Fit']] } } as never));
+    catalog.set(N('OpenAction'), context.obj({ S: 'JavaScript', JS: text('leak-script') }));
+    catalog.set(N('Threads'), context.obj([{ I: { Title: text('leak-thread') } }] as never));
+    const bytes = await doc.save();
+    const found = (raw: string): string[] => [...new Set(raw.match(/(?:leak|fine)-\w+/g))].sort();
+    const before = found(decompress(bytes));
+    expect(before.filter((s) => s.startsWith('leak'))).toEqual(
+      ['actual', 'alt', 'dest', 'loose', 'metadata', 'private', 'scan', 'script', 'text', 'thread'].map((s) => `leak-${s}`),
+    );
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 402, h: 500 } } as const;
+    const covered = { id: 'x', source: null, size: { w: 402, h: 500 }, rotation: 0, marks: [picture] } as const;
+    const out = await buildPdf(input(bytes, [page('main', 0), { ...covered, marks: [...covered.marks] }, page('main', 2)], { scrub: true }));
+    qpdfCheck(out);
+    expect(found(decompress(out))).toEqual(before.filter((s) => s.startsWith('fine')));
+    expect(await texts(out)).toEqual(['fine-0', '', 'fine-2']);
+    // The same when the page comes from another file.
+    const merged = await buildPdf({
+      sources: [{ id: 'main', bytes: await (await makePdf('A', 1)).save() }, { id: 'b', bytes }],
+      pages: [page('main', 0), page('b', 0), { ...covered, marks: [...covered.marks] }],
+      rasters: {},
+      scrub: true,
+    });
+    expect(found(decompress(merged)).filter((s) => s.startsWith('leak'))).toEqual([]);
+    expect(await texts(merged)).toEqual(['A page 1', 'fine-0', '']);
+  });
+
+  it('keeps the fonts of an added page when a picture is placed on it', async () => {
+    const doc = await makePdf('B', 2);
+    const { context } = doc;
+    // A list of resources kept apart from the page, as most apps write it
+    const fonts = context.register(context.obj({ Font: { F9: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier' } } }));
+    const added = doc.getPage(1).node;
+    added.set(PDFName.of('Resources'), fonts);
+    added.set(PDFName.of('Contents'), context.register(context.stream('BT /F9 12 Tf 50 400 Td (Still here) Tj ET')));
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 40, h: 40 } } as const;
+    const out = await buildPdf({
+      sources: [{ id: 'main', bytes: await (await makePdf('A', 5)).save() }, { id: 'b', bytes: await doc.save() }],
+      pages: [page('main', 0), page('b', 1, { marks: [picture] })],
+      rasters: {},
+    });
+    qpdfCheck(out);
+    const resources = (await PDFDocument.load(out)).getPage(1).node.Resources()!;
+    expect(resources.lookup(PDFName.of('Font'))!.toString()).toContain('Courier');
+    expect(resources.lookup(PDFName.of('XObject'))).toBeDefined();
   });
 
   it('turns pictures into pages', async () => {

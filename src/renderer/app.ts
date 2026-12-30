@@ -755,14 +755,12 @@ const chooseTool = async (tool: Tool): Promise<void> => {
     const signature = await askSignature();
     if (!signature) return;
     tools.stamp = signature;
-    toast('Click where your signature should go.');
   }
   if (tool === 'image') {
     try {
       const [local] = await pickFiles(false, 'picture');
       if (!local) return;
       await placePicture(new Blob([local.bytes as Uint8Array<ArrayBuffer>], { type: local.type }), local.name);
-      toast('Click where the picture should go.');
     } catch (error) {
       toast(explain(error), 'error');
     }

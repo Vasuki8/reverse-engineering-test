@@ -1,6 +1,6 @@
-/** Builds dist/pagewright.html: the whole app in one file that needs no server. */
+/** Puts the whole editor into one HTML file that needs no server. */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { zipSync } from 'fflate';
@@ -79,7 +79,7 @@ const packed = Buffer.from(zipSync(files, { level: 9 })).toString('base64');
 // "<!--" and "</script" would confuse the HTML parser. Both only occur inside strings.
 const js = rawJs.replace(/<(?=!--|\/?script)/gi, '\\x3c');
 
-const csp = [
+export const csp = [
   "default-src 'none'",
   `script-src 'sha256-${createHash('sha256').update(js).digest('base64')}' 'wasm-unsafe-eval'`,
   'worker-src blob:',
@@ -92,19 +92,22 @@ const csp = [
   "base-uri 'none'",
 ].join('; ');
 
-const parts = {
-  csp,
-  css,
-  js,
-  embedded: packed,
-  head: '',
-  body: '',
-  guides: '',
-  home: '',
-  icon: `data:image/svg+xml,${encodeURIComponent(readFileSync('src/renderer/icon.svg', 'utf8').trim())}`,
-};
-const html = readFileSync('src/renderer/index.html', 'utf8').replace(/\{\{(\w+)\}\}/g, (_, name) => parts[name]);
+export const icon = readFileSync('src/renderer/icon.svg', 'utf8').trim();
+export const packages = used.size;
 
-if (!existsSync('dist')) mkdirSync('dist');
-writeFileSync('dist/pagewright.html', html);
-console.log(`dist/pagewright.html  ${(html.length / 1e6).toFixed(1)} MB, ${used.size} open-source packages`);
+/** The finished page. The hosted copy fills in `head`, `body`, `guides` and `home`. */
+export const editorPage = (extra = {}) => {
+  const parts = {
+    csp,
+    css,
+    js,
+    embedded: packed,
+    icon: `data:image/svg+xml,${encodeURIComponent(icon)}`,
+    head: '',
+    body: '',
+    guides: '',
+    home: '',
+    ...extra,
+  };
+  return readFileSync('src/renderer/index.html', 'utf8').replace(/\{\{(\w+)\}\}/g, (_, name) => parts[name]);
+};

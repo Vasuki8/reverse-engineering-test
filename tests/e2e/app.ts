@@ -85,9 +85,9 @@ export class App {
     });
   }
 
-  async start(): Promise<void> {
+  async start(address = pathToFileURL(path.resolve('dist/pagewright.html')).href): Promise<void> {
     await this.page.addInitScript(fakeDisk);
-    await this.page.goto(pathToFileURL(path.resolve('dist/pagewright.html')).href);
+    await this.page.goto(address);
   }
 
   async put(name: string, bytes: Uint8Array): Promise<void> {

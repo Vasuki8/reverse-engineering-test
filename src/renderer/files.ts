@@ -5,6 +5,9 @@ export interface LocalFile {
   name: string;
   bytes: Uint8Array;
   modified: number;
+  kind: 'pdf' | 'picture';
+  /** What the browser says a picture is, such as image/jpeg */
+  type: string;
   /** Lets the app save back to the same file. Missing where the browser can't. */
   handle: FileHandle | null;
 }
@@ -30,26 +33,38 @@ interface FilePickers {
 
 export const browser = window as unknown as FilePickers;
 
-const PDF: PickerType[] = [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }];
-const ZIP: PickerType[] = [{ description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } }];
+const PDFS = { 'application/pdf': ['.pdf'] };
+const PICTURES = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'] };
+export type Wanted = 'pdf' | 'picture' | 'both';
+const OPEN: Record<Wanted, PickerType[]> = {
+  pdf: [{ description: 'PDF', accept: PDFS }],
+  picture: [{ description: 'Pictures', accept: PICTURES }],
+  both: [{ description: 'PDFs and pictures', accept: { ...PDFS, ...PICTURES } }],
+};
+export type SaveType = 'pdf' | 'zip' | 'png' | 'jpg';
+const SAVE: Record<SaveType, { mime: string; type: PickerType }> = {
+  pdf: { mime: 'application/pdf', type: { description: 'PDF', accept: PDFS } },
+  zip: { mime: 'application/zip', type: { description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } } },
+  png: { mime: 'image/png', type: { description: 'PNG picture', accept: { 'image/png': ['.png'] } } },
+  jpg: { mime: 'image/jpeg', type: { description: 'JPEG picture', accept: { 'image/jpeg': ['.jpg'] } } },
+};
 
 const isDismissed = (error: unknown): boolean => (error as DOMException)?.name === 'AbortError';
 
 const read = async (file: File, handle: FileHandle | null): Promise<LocalFile> => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   // The header may follow up to 1 KB of junk.
-  if (!new TextDecoder('latin1').decode(bytes.subarray(0, 1029)).includes('%PDF-')) {
-    throw new Error(`“${file.name}” isn’t a PDF.`);
-  }
-  return { name: file.name, bytes, modified: file.lastModified, handle };
+  const pdf = new TextDecoder('latin1').decode(bytes.subarray(0, 1029)).includes('%PDF-');
+  if (!pdf && !file.type.startsWith('image/')) throw new Error(`“${file.name}” isn’t a PDF or a picture.`);
+  return { name: file.name, bytes, modified: file.lastModified, kind: pdf ? 'pdf' : 'picture', type: file.type, handle };
 };
 
 export const readHandle = async (handle: FileHandle): Promise<LocalFile> => read(await handle.getFile(), handle);
 
-export const pickPdfs = async (multiple: boolean): Promise<LocalFile[]> => {
+export const pickFiles = async (multiple: boolean, wanted: Wanted): Promise<LocalFile[]> => {
   if (browser.showOpenFilePicker) {
     try {
-      const handles = await browser.showOpenFilePicker({ multiple, types: PDF, id: 'pdf' });
+      const handles = await browser.showOpenFilePicker({ multiple, types: OPEN[wanted], id: 'pdf' });
       return await Promise.all(handles.map(readHandle));
     } catch (error) {
       if (isDismissed(error)) return [];
@@ -58,6 +73,7 @@ export const pickPdfs = async (multiple: boolean): Promise<LocalFile[]> => {
   }
   const input = $<HTMLInputElement>('file-input');
   input.multiple = multiple;
+  input.accept = Object.entries(OPEN[wanted][0]!.accept).flatMap(([type, endings]) => [type, ...endings]).join();
   input.value = '';
   const files = await new Promise<File[]>((resolve) => {
     input.onchange = () => resolve([...(input.files ?? [])]);
@@ -77,7 +93,7 @@ export const readDropped = (data: DataTransfer): Promise<LocalFile[]> =>
         const withHandle = item as DataTransferItem & { getAsFileSystemHandle?(): Promise<FileHandle | null> };
         const pending = withHandle.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null);
         return pending.then((handle) => {
-          if (handle?.kind === 'directory' || !file) throw new Error('Drop PDF files, not folders.');
+          if (handle?.kind === 'directory' || !file) throw new Error('Drop files, not folders.');
           return read(file, handle);
         });
       }),
@@ -108,12 +124,12 @@ export const writeTo = async (handle: FileHandle, bytes: Uint8Array): Promise<nu
 export const saveAs = async (
   name: string,
   bytes: Uint8Array,
-  type: 'pdf' | 'zip',
+  type: SaveType,
   askForClick: () => Promise<boolean>,
 ): Promise<{ name: string; handle: FileHandle | null; modified: number } | null> => {
   if (browser.showSaveFilePicker) {
     const pick = (): Promise<FileHandle> =>
-      browser.showSaveFilePicker!({ suggestedName: name, types: type === 'pdf' ? PDF : ZIP, id: 'pdf' });
+      browser.showSaveFilePicker!({ suggestedName: name, types: [SAVE[type].type], id: 'pdf' });
     try {
       let handle: FileHandle;
       try {
@@ -129,7 +145,7 @@ export const saveAs = async (
       throw error;
     }
   }
-  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: `application/${type}` }));
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: SAVE[type].mime }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;

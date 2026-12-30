@@ -2,23 +2,27 @@
 export const supportRoving = (): void => {
   if ('focusGroup' in HTMLElement.prototype) return;
   for (const group of document.querySelectorAll<HTMLElement>('[focusgroup]')) {
-    const menu = group.getAttribute('focusgroup')!.startsWith('menu');
+    const kind = group.getAttribute('focusgroup')!;
+    const menu = kind.startsWith('menu');
+    const tabs = kind.startsWith('tablist');
     const items = (): HTMLElement[] =>
-      [...group.querySelectorAll<HTMLElement>('button, input, select')].filter(
+      [...group.querySelectorAll<HTMLElement>('button, input, select, a')].filter(
         (el) => !(el as HTMLButtonElement).disabled && el.checkVisibility(),
       );
     if (menu) {
       group.setAttribute('role', 'menu');
-      for (const el of group.querySelectorAll('button')) el.setAttribute('role', 'menuitem');
+      for (const el of group.querySelectorAll('button, a')) el.setAttribute('role', 'menuitem');
     }
+    if (tabs) group.setAttribute('role', 'tablist');
     const settle = (active?: HTMLElement): void => {
       const list = items();
-      const current = active ?? list.find((el) => el.tabIndex === 0) ?? list[0];
-      for (const el of group.querySelectorAll<HTMLElement>('button, input, select')) el.tabIndex = el === current ? 0 : -1;
+      const current =
+        (tabs ? list.find((el) => el.getAttribute('aria-selected') === 'true') : active) ?? list.find((el) => el.tabIndex === 0) ?? list[0];
+      for (const el of group.querySelectorAll<HTMLElement>('button, input, select, a')) el.tabIndex = el === current ? 0 : -1;
     };
     settle();
     // Buttons turn on and off with the document, so keep one of the live ones reachable.
-    new MutationObserver(() => settle()).observe(group, { subtree: true, attributeFilter: ['disabled', 'hidden'] });
+    new MutationObserver(() => settle()).observe(group, { subtree: true, attributeFilter: ['disabled', 'hidden', 'aria-selected'] });
     group.addEventListener('focusin', (e) => settle(e.target as HTMLElement));
     group.addEventListener('keydown', (e) => {
       const list = items();
@@ -50,4 +54,24 @@ export const upgradeTooltips = (): void => {
     button.removeAttribute('title');
     document.body.append(tip);
   });
+};
+
+/** Opens menus where the browser lacks `commandfor`, and places them where it lacks anchors. */
+export const supportMenus = (): void => {
+  const commands = 'commandForElement' in HTMLButtonElement.prototype;
+  const anchors = CSS.supports('position-area', 'block-end');
+  if (commands && anchors) return;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button[command="toggle-popover"]')) {
+    const menu = document.getElementById(button.getAttribute('commandfor')!)!;
+    if (!commands) button.popoverTargetElement = menu;
+    if (anchors) continue;
+    menu.addEventListener('toggle', () => {
+      const from = button.getBoundingClientRect();
+      const { width, height } = menu.getBoundingClientRect();
+      const below = from.bottom + 4 + height < innerHeight;
+      menu.style.left = `${Math.max(4, Math.min(from.left, innerWidth - width - 4))}px`;
+      menu.style.top = `${below ? from.bottom + 4 : Math.max(4, from.top - height - 4)}px`;
+      menu.style.margin = '0';
+    });
+  }
 };

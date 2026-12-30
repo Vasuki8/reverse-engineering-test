@@ -7,48 +7,104 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>Pagewright</title>
-<link rel="icon" href="{{icon}}">
+{{head}}<link rel="icon" href="{{icon}}">
 <style>{{css}}</style>
 <style id="print-style"></style>
 </head>
-<body data-open="false" spellcheck="false">
+<body data-open="false" spellcheck="false"{{body}}>
 <header class="bar">
-  <button type="button" class="icon" id="toggle-pages" title="Show or hide pages (Ctrl+B)" aria-label="Pages" aria-pressed="true" data-icon="PanelLeft" data-needs-doc></button>
-  <button type="button" class="labelled" data-command="open" title="Open a PDF (Ctrl+O)" data-icon="FolderOpen"><span>Open</span></button>
+  <button type="button" class="icon" id="toggle-pages" title="Show or hide the side panel (Ctrl+B)" aria-label="Side panel" aria-pressed="true" data-icon="PanelLeft" data-needs-doc></button>
+  <button type="button" class="labelled" data-command="open" title="Open PDFs or pictures (Ctrl+O)" data-icon="FolderOpen"><span>Open</span></button>
   <button type="button" class="labelled" data-command="save" title="Save (Ctrl+S)" data-icon="Save" data-needs-doc><span>Save</span></button>
   <button type="button" class="icon" id="file-menu-button" aria-label="More file actions" title="More file actions" aria-haspopup="menu" aria-expanded="false" commandfor="file-menu" command="toggle-popover" data-icon="ChevronDown" data-needs-doc></button>
   <div id="file-menu" popover="auto">
     <div focusgroup="menu nomemory" aria-labelledby="file-menu-button">
       <button type="button" data-command="save-as">Save as… <kbd>Ctrl+Shift+S</kbd></button>
       <button type="button" data-command="print">Print… <kbd>Ctrl+P</kbd></button>
+      <hr aria-hidden="true">
       <button type="button" data-command="extract" data-needs-arrange>Save selected pages as PDF…</button>
       <button type="button" data-command="split" data-needs-arrange>Split into several PDFs…</button>
-      <button type="button" data-command="shortcuts">Keyboard shortcuts</button>
-      <button type="button" data-command="licenses">Open-source licenses</button>
+      <button type="button" data-command="export-pictures">Save pages as pictures…</button>
+      <hr aria-hidden="true">
+      <button type="button" data-command="protect">Password…</button>
+    </div>
+  </div>
+  <span class="rule" aria-hidden="true"></span>
+  <button type="button" class="labelled" id="insert-menu-button" title="Add to this document" aria-haspopup="menu" aria-expanded="false" commandfor="insert-menu" command="toggle-popover" data-icon="CirclePlus" data-needs-doc><span>Insert</span></button>
+  <div id="insert-menu" popover="auto">
+    <div focusgroup="menu nomemory" aria-labelledby="insert-menu-button">
+      <button type="button" data-tool="image">Picture… <kbd>I</kbd></button>
+      <button type="button" data-command="page-numbers">Page numbers…</button>
+      <button type="button" data-command="watermark">Watermark…</button>
+      <hr aria-hidden="true">
+      <button type="button" data-command="insert-pdf" data-needs-arrange>Pages from other files…</button>
+      <button type="button" data-command="insert-blank" data-needs-arrange>Blank page</button>
     </div>
   </div>
   <span class="rule" aria-hidden="true"></span>
   <button type="button" class="icon" data-command="undo" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo" data-icon="Undo2" disabled></button>
   <button type="button" class="icon" data-command="redo" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo" data-icon="Redo2" disabled></button>
   <h1 class="title"><span id="doc-name">Pagewright</span> <span id="doc-state"></span></h1>
-  <label class="page-jump" data-doc-only>Page <input id="page-number" inputmode="numeric" autocomplete="off" aria-label="Page number"> <span id="page-total"></span></label>
-  <button type="button" class="icon" data-command="zoom-out" title="Zoom out (Ctrl+−)" aria-label="Zoom out" data-icon="Minus" data-needs-doc></button>
-  <button type="button" class="zoom" id="zoom-level" data-command="zoom-fit" title="Fit width (Ctrl+9)" data-needs-doc>100%</button>
-  <button type="button" class="icon" data-command="zoom-in" title="Zoom in (Ctrl++)" aria-label="Zoom in" data-icon="Plus" data-needs-doc></button>
+  <div class="page-jump" role="group" aria-label="Go to page" data-doc-only>
+    <button type="button" class="icon" data-command="go-back" id="go-back" title="Back to where you were (Alt+←)" aria-label="Back to where you were" data-icon="ArrowLeft" disabled></button>
+    <button type="button" class="icon" data-command="go-forward" id="go-forward" title="Forward again (Alt+→)" aria-label="Forward again" data-icon="ArrowRight" disabled></button>
+    <button type="button" class="icon" data-command="previous-page" id="previous-page" title="Previous page" aria-label="Previous page" data-icon="ChevronUp"></button>
+    <label><span class="visually-hidden">Page</span> <input id="page-number" inputmode="numeric" autocomplete="off" aria-label="Page number"> <span id="page-total"></span></label>
+    <button type="button" class="icon" data-command="next-page" id="next-page" title="Next page" aria-label="Next page" data-icon="ChevronDown"></button>
+  </div>
+  <div class="zoomer" role="group" aria-label="Zoom">
+    <button type="button" class="icon" data-command="zoom-out" title="Zoom out (Ctrl+−)" aria-label="Zoom out" data-icon="Minus" data-needs-doc></button>
+    <button type="button" class="zoom" id="zoom-level" title="Choose a zoom level" aria-haspopup="menu" aria-expanded="false" commandfor="zoom-menu" command="toggle-popover" data-needs-doc>100%</button>
+    <div id="zoom-menu" popover="auto">
+      <div focusgroup="menu nomemory" aria-labelledby="zoom-level">
+        <button type="button" data-command="zoom-fit">Fit width <kbd>Ctrl+9</kbd></button>
+        <button type="button" data-command="zoom-page">Fit whole page</button>
+        <hr aria-hidden="true">
+        <button type="button" data-zoom="0.5">50%</button>
+        <button type="button" data-zoom="1">100% <kbd>Ctrl+0</kbd></button>
+        <button type="button" data-zoom="1.5">150%</button>
+        <button type="button" data-zoom="2">200%</button>
+      </div>
+    </div>
+    <button type="button" class="icon" data-command="zoom-in" title="Zoom in (Ctrl++)" aria-label="Zoom in" data-icon="Plus" data-needs-doc></button>
+  </div>
   <button type="button" class="icon" data-command="find" title="Find (Ctrl+F)" aria-label="Find" data-icon="Search" data-needs-doc></button>
+  <button type="button" class="icon" id="help-menu-button" title="Help" aria-label="Help" aria-haspopup="menu" aria-expanded="false" commandfor="help-menu" command="toggle-popover" data-icon="CircleQuestionMark"></button>
+  <div id="help-menu" popover="auto">
+    <div focusgroup="menu nomemory" aria-labelledby="help-menu-button">
+      {{guides}}<button type="button" data-command="shortcuts">Keyboard shortcuts</button>
+      <button type="button" data-command="licenses">Open-source licenses</button>
+    </div>
+  </div>
 </header>
 
 <main class="work">
-  <aside id="pages-panel" aria-label="Pages">
-    <div class="page-tools" role="toolbar" aria-label="Page actions" focusgroup="toolbar wrap">
-      <button type="button" class="icon" data-command="insert-pdf" title="Insert pages from another PDF" aria-label="Insert pages from another PDF" data-icon="FilePlus2" data-needs-arrange></button>
-      <button type="button" class="icon" data-command="insert-blank" title="Insert a blank page" aria-label="Insert a blank page" data-icon="SquarePlus" data-needs-arrange></button>
-      <button type="button" class="icon" data-command="duplicate" title="Duplicate" aria-label="Duplicate pages" data-icon="Copy" data-needs-arrange></button>
-      <button type="button" class="icon" data-command="rotate-right" title="Rotate right" aria-label="Rotate pages right" data-icon="RotateCw" data-needs-arrange></button>
-      <button type="button" class="icon" data-command="delete-pages" title="Delete" aria-label="Delete pages" data-icon="Trash2" data-needs-arrange></button>
+  <aside id="sidebar" aria-label="Side panel">
+    <!-- With only the inferred role, Chrome doesn’t report which tab is selected. -->
+    <div id="side-tabs" focusgroup="tablist nomemory" aria-label="Side panel">
+      <button type="button" id="pages-tab" role="tab" data-tab="pages" aria-selected="true" focusgroupstart>Pages</button>
+      <button type="button" id="contents-tab" role="tab" data-tab="contents" aria-selected="false">Contents</button>
+      <button type="button" id="comments-tab" role="tab" data-tab="comments" aria-selected="false">Comments <span id="comments-count"></span></button>
     </div>
-    <ol id="thumbs" role="listbox" aria-multiselectable="true" aria-label="Pages. Drag, or press Alt with the arrow keys, to reorder."></ol>
-    <p class="selection-note" id="selection-note" hidden></p>
+    <div id="pages-panel" role="tabpanel" aria-labelledby="pages-tab">
+      <div class="page-tools" role="toolbar" aria-label="Page actions" focusgroup="toolbar wrap">
+        <button type="button" class="icon" data-command="insert-pdf" title="Insert pages from other files" aria-label="Insert pages from other files" data-icon="FilePlus2" data-needs-arrange></button>
+        <button type="button" class="icon" data-command="insert-blank" title="Insert a blank page" aria-label="Insert a blank page" data-icon="SquarePlus" data-needs-arrange></button>
+        <button type="button" class="icon" data-command="duplicate" title="Duplicate" aria-label="Duplicate pages" data-icon="Copy" data-needs-arrange></button>
+        <button type="button" class="icon" data-command="rotate-right" title="Rotate right" aria-label="Rotate pages right" data-icon="RotateCw" data-needs-arrange></button>
+        <button type="button" class="icon" data-command="delete-pages" title="Delete" aria-label="Delete pages" data-icon="Trash2" data-needs-arrange></button>
+      </div>
+      <ol id="thumbs" role="listbox" aria-multiselectable="true" aria-label="Pages. Drag, or press Alt with the arrow keys, to reorder."></ol>
+      <p class="selection-note" id="selection-note" hidden></p>
+    </div>
+    <div id="contents-panel" role="tabpanel" aria-labelledby="contents-tab" hidden>
+      <ul id="contents"></ul>
+      <p class="empty" id="contents-empty" hidden>This PDF doesn’t come with a contents list. Use the page list or Find instead.</p>
+    </div>
+    <div id="comments-panel" role="tabpanel" aria-labelledby="comments-tab" hidden>
+      <div id="comments"></div>
+      <p class="empty" id="comments-empty" hidden>Comments, highlights and other things you add here are listed so you can jump to them.</p>
+    </div>
   </aside>
 
   <section class="reader">
@@ -65,6 +121,7 @@
 
     <div id="dock" hidden>
       <div id="style-bar" role="group" aria-label="Appearance" hidden>
+        <span id="tool-hint"></span>
         <div id="swatches" role="radiogroup" aria-label="Color"></div>
         <label id="width-field">Thickness <input id="width" type="range" min="0.5" max="12" step="0.5"></label>
         <label id="size-field">Size <select id="size"></select></label>
@@ -82,12 +139,22 @@
         <button type="button" class="icon" data-tool="text" title="Add text (T)" aria-label="Add text" data-icon="Type"></button>
         <button type="button" class="icon" data-tool="note" title="Comment (N)" aria-label="Comment" data-icon="MessageSquare"></button>
         <span role="separator" aria-orientation="vertical"></span>
-        <button type="button" class="icon" data-tool="rect" title="Rectangle (R)" aria-label="Rectangle" data-icon="Square"></button>
-        <button type="button" class="icon" data-tool="ellipse" title="Ellipse (O)" aria-label="Ellipse" data-icon="Circle"></button>
-        <button type="button" class="icon" data-tool="line" title="Line (L)" aria-label="Line" data-icon="Slash"></button>
-        <button type="button" class="icon" data-tool="arrow" title="Arrow (A)" aria-label="Arrow" data-icon="ArrowUpRight"></button>
+        <button type="button" class="icon" id="shapes-button" title="Shapes and lines" aria-label="Shapes and lines" aria-haspopup="menu" aria-expanded="false" commandfor="shapes-menu" command="toggle-popover" data-icon="Shapes"></button>
+        <button type="button" class="icon" data-tool="check" title="Tick (C)" aria-label="Tick" data-icon="Check"></button>
+        <button type="button" class="icon" data-tool="cross" title="Cross (X)" aria-label="Cross" data-icon="X"></button>
+        <span role="separator" aria-orientation="vertical"></span>
+        <button type="button" class="icon" data-tool="image" title="Add a picture (I)" aria-label="Add a picture" data-icon="Image"></button>
+        <button type="button" class="icon" data-tool="redact" title="Black out for good (B)" aria-label="Black out" data-icon="EyeOff"></button>
         <span role="separator" aria-orientation="vertical"></span>
         <button type="button" class="sign" data-tool="sign" title="Add your signature (S)" data-icon="Signature"><span>Sign</span></button>
+      </div>
+    </div>
+    <div id="shapes-menu" popover="auto">
+      <div focusgroup="menu nomemory" aria-labelledby="shapes-button">
+        <button type="button" data-tool="rect"><span data-icon="Square">Rectangle</span> <kbd>R</kbd></button>
+        <button type="button" data-tool="ellipse"><span data-icon="Circle">Ellipse</span> <kbd>O</kbd></button>
+        <button type="button" data-tool="line"><span data-icon="Slash">Line</span> <kbd>L</kbd></button>
+        <button type="button" data-tool="arrow"><span data-icon="ArrowUpRight">Arrow</span> <kbd>A</kbd></button>
       </div>
     </div>
   </section>
@@ -95,10 +162,22 @@
   <section id="welcome">
     <div class="welcome-inner">
       <div class="sheets" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h2>Drop a PDF here</h2>
-      <p>Mark it up, fill it in, sign it, or rearrange its pages.</p>
-      <button type="button" class="primary big" data-command="open">Choose a PDF</button>
+      <h2 id="task-title">Drop a PDF here</h2>
+      <p id="task-detail">Mark it up, fill it in, sign it, or rearrange its pages.</p>
+      <button type="button" class="primary big" id="task-start">Choose a PDF</button>
       <p class="local"><span data-icon="ShieldCheck"></span> Your files stay on this computer. Nothing is uploaded.</p>
+      <h3 id="tasks-title">Or start with a job</h3>
+      <ul id="tasks" aria-labelledby="tasks-title">
+        <li><button type="button" data-task="sign" data-icon="Signature">Sign</button></li>
+        <li><button type="button" data-task="merge" data-icon="Combine">Combine files</button></li>
+        <li><button type="button" data-task="split" data-icon="Scissors">Split</button></li>
+        <li><button type="button" data-task="pictures-to-pdf" data-icon="Images">Pictures to PDF</button></li>
+        <li><button type="button" data-task="pdf-to-pictures" data-icon="FileImage">PDF to pictures</button></li>
+        <li><button type="button" data-task="black-out" data-icon="EyeOff">Black out text</button></li>
+        <li><button type="button" data-task="page-numbers" data-icon="Hash">Add page numbers</button></li>
+        <li><button type="button" data-task="protect" data-icon="Lock">Add a password</button></li>
+      </ul>
+      {{home}}
     </div>
   </section>
   <div id="busy" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="busy-text"></span></div>
@@ -183,6 +262,83 @@
   </form>
 </dialog>
 
+<dialog id="numbers-dialog" aria-labelledby="numbers-title">
+  <form method="dialog" novalidate>
+    <h1 id="numbers-title">Page numbers</h1>
+    <div class="fields">
+      <label>Where <select name="place" autofocus>
+        <option value="bottom-center">Bottom middle</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
+        <option value="top-center">Top middle</option><option value="top-right">Top right</option><option value="top-left">Top left</option>
+      </select></label>
+      <label>Style <select name="format"><option value="n">1</option><option value="page">Page 1</option><option value="of">1 of 9</option></select></label>
+      <label>Start at <input name="first" type="number" min="0" value="1"></label>
+      <label>Text size <select name="size"><option>8</option><option>9</option><option selected>10</option><option>12</option><option>14</option></select></label>
+    </div>
+    <label class="choice"><input name="skip" type="checkbox"> Leave the first page without a number</label>
+    <p class="error" role="alert"></p>
+    <p class="hint">Numbers don’t update if you move pages later. Open this again to renumber.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Add numbers</button>
+      <button value="">Cancel</button>
+      <button value="remove" id="numbers-remove" class="aside">Remove numbers</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="watermark-dialog" aria-labelledby="watermark-title">
+  <form method="dialog" novalidate>
+    <h1 id="watermark-title">Watermark</h1>
+    <label>Words to show <input name="text" type="text" maxlength="60" value="DRAFT" autocomplete="off" autofocus></label>
+    <div class="fields">
+      <label>Direction <select name="angle"><option value="diagonal">Corner to corner</option><option value="flat">Straight across</option></select></label>
+      <label>Color <select name="color"><option value="#50605b">Gray</option><option value="#c8322b">Red</option><option value="#1f4fc4">Blue</option></select></label>
+      <label>Strength <select name="strength"><option value="0.1">Faint</option><option value="0.2" selected>Medium</option><option value="0.38">Strong</option></select></label>
+    </div>
+    <p class="error" role="alert"></p>
+    <p class="hint">It goes on every page and becomes part of the page once you save.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Add watermark</button>
+      <button value="">Cancel</button>
+      <button value="remove" id="watermark-remove" class="aside">Remove watermark</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pictures-dialog" aria-labelledby="pictures-title">
+  <form method="dialog">
+    <h1 id="pictures-title">Save pages as pictures</h1>
+    <fieldset id="pictures-which"><legend>Pages</legend>
+      <label class="choice"><input type="radio" name="which" value="all" id="pictures-all" checked> All pages</label>
+      <label class="choice"><input type="radio" name="which" value="selected" id="pictures-some"> <span id="pictures-selected"></span></label>
+    </fieldset>
+    <div class="fields">
+      <label>File type <select name="type" autofocus><option value="png">PNG, sharpest</option><option value="jpg">JPEG, smaller</option></select></label>
+      <label>Quality <select name="dpi"><option value="96">Screen (96 dpi)</option><option value="150" selected>Good (150 dpi)</option><option value="300">Print (300 dpi)</option></select></label>
+    </div>
+    <p class="hint">One page gives you a picture. Several come together in a ZIP file.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Save pictures</button>
+      <button value="">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="protect-dialog" aria-labelledby="protect-title">
+  <form method="dialog" novalidate>
+    <h1 id="protect-title">Password</h1>
+    <p>Anyone opening the saved file will need this password.</p>
+    <label>Password <input id="protect-password" type="password" autocomplete="new-password" autofocus></label>
+    <label>Type it again <input id="protect-again" type="password" autocomplete="new-password"></label>
+    <p class="error" role="alert"></p>
+    <p class="hint">There is no way to recover a forgotten password. Keep a copy somewhere safe. It takes effect when you save.</p>
+    <div class="actions">
+      <button value="ok" class="primary">Use this password</button>
+      <button value="">Cancel</button>
+      <button value="remove" id="protect-remove" class="aside">Remove password</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" closedby="any">
   <form method="dialog">
     <h1 id="shortcuts-title">Keyboard shortcuts</h1>
@@ -191,11 +347,13 @@
       <div><dt>Select, highlight, underline, strike through</dt><dd><kbd>V</kbd> <kbd>H</kbd> <kbd>U</kbd> <kbd>K</kbd></dd></div>
       <div><dt>Draw, text, comment, sign</dt><dd><kbd>D</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>S</kbd></dd></div>
       <div><dt>Rectangle, ellipse, line, arrow</dt><dd><kbd>R</kbd> <kbd>O</kbd> <kbd>L</kbd> <kbd>A</kbd></dd></div>
+      <div><dt>Tick, cross, picture, black out</dt><dd><kbd>C</kbd> <kbd>X</kbd> <kbd>I</kbd> <kbd>B</kbd></dd></div>
       <div><dt>Move or delete an annotation</dt><dd><kbd>Arrows</kbd> <kbd>Del</kbd></dd></div>
       <div><dt>Move pages in the page list</dt><dd><kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd></dd></div>
       <div><dt>Open, save, save as, print</dt><dd><kbd>Ctrl+O</kbd> <kbd>Ctrl+S</kbd> <kbd>Ctrl+Shift+S</kbd> <kbd>Ctrl+P</kbd></dd></div>
       <div><dt>Undo, redo</dt><dd><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd></dd></div>
       <div><dt>Find, next match, previous match</dt><dd><kbd>Ctrl+F</kbd> <kbd>Enter</kbd> <kbd>Shift+Enter</kbd></dd></div>
+      <div><dt>Back to where you were, forward again</dt><dd><kbd>Alt+←</kbd> <kbd>Alt+→</kbd></dd></div>
       <div><dt>Zoom in, out, fit width</dt><dd><kbd>Ctrl++</kbd> <kbd>Ctrl+−</kbd> <kbd>Ctrl+9</kbd></dd></div>
     </dl>
     <div class="actions"><button class="primary" autofocus>Close</button></div>

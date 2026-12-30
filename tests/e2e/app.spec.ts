@@ -105,13 +105,13 @@ test('marks up text and reopens the marks for editing', async ({ app, page }) =>
 
 test('draws shapes, lines, ink, text and comments', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 1));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.1, 0.3], [0.3, 0.4]);
   await page.keyboard.press('Escape');
-  await app.tool('Ellipse').click();
+  await app.shape('Ellipse');
   await app.drag(1, [0.4, 0.3], [0.6, 0.4]);
   await page.keyboard.press('Escape');
-  await app.tool('Arrow').click();
+  await app.shape('Arrow');
   await app.drag(1, [0.7, 0.3], [0.9, 0.4]);
   await page.keyboard.press('Escape');
   await app.tool('Draw').click();
@@ -134,7 +134,7 @@ test('draws shapes, lines, ink, text and comments', async ({ app, page }) => {
 
 test('moves and resizes an annotation', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 1));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.3], [0.4, 0.4]);
   await page.keyboard.press('v');
   const shape = app.sheet(1).locator('.marks.over > *').first();
@@ -267,7 +267,7 @@ test('rearranges pages', async ({ app, page }) => {
   await app.thumb(1).click();
   await page.getByRole('button', { name: 'Rotate pages right' }).click();
   await app.choose('b.pdf');
-  await page.getByRole('button', { name: 'Insert pages from another PDF' }).click(); // 4 B1 B2 1 3
+  await page.getByRole('button', { name: 'Insert pages from other files' }).click(); // 4 B1 B2 1 3
   await expect(page.locator('#thumbs li')).toHaveCount(5);
   await app.thumb(5).click();
   await page.getByRole('button', { name: 'Insert a blank page' }).click(); // 4 B1 B2 1 3 _
@@ -288,7 +288,7 @@ test('rearranges pages', async ({ app, page }) => {
 
 test('deleting a page leaves a selected annotation on another page alone', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 3));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.2], [0.4, 0.3]);
   await expect(page.locator('.selection')).toBeVisible();
   await app.thumb(3).click();
@@ -331,7 +331,7 @@ test('opens a password-protected file and keeps it protected', async ({ app, pag
   await page.locator('#password-input').fill('open me');
   await page.keyboard.press('Enter');
   await app.ready();
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.3], [0.4, 0.4]);
   await app.save();
   const saved = await app.read('secret.pdf');
@@ -339,7 +339,7 @@ test('opens a password-protected file and keeps it protected', async ({ app, pag
   await expect(open(saved)).rejects.toThrow(/password/i);
   expect(await texts(saved, 'open me')).toEqual(['Secret page 1', 'Secret page 2']);
   // The working copy must still save after a second change.
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.5, 0.3], [0.7, 0.4]);
   await app.save();
   expect(await (await (await open(await app.read('secret.pdf'), 'open me')).getPage(1)).getAnnotations()).toHaveLength(2);

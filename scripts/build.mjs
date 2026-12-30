@@ -97,6 +97,10 @@ const parts = {
   css,
   js,
   embedded: packed,
+  head: '',
+  body: '',
+  guides: '',
+  home: '',
   icon: `data:image/svg+xml,${encodeURIComponent(readFileSync('src/renderer/icon.svg', 'utf8').trim())}`,
 };
 const html = readFileSync('src/renderer/index.html', 'utf8').replace(/\{\{(\w+)\}\}/g, (_, name) => parts[name]);

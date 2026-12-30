@@ -65,9 +65,9 @@ export class PageView {
     return this.#page?.userUnit ?? 1;
   }
 
-  /** Width in CSS pixels at 100% */
-  get naturalWidth(): number {
-    return viewFor(this.box, this.rotation, (96 / 72) * this.userUnit).width;
+  /** Size in CSS pixels at 100% */
+  get naturalSize(): { width: number; height: number } {
+    return viewFor(this.box, this.rotation, (96 / 72) * this.userUnit);
   }
 
   get rendered(): boolean {

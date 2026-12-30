@@ -63,7 +63,7 @@ const ratioOf = (png: string): Promise<number> =>
   });
 
 /** Opens the signature window. Resolves with the picture to place, or null. */
-export const askSignature = async (): Promise<{ png: string; ratio: number } | null> => {
+export const askSignature = async (): Promise<{ src: string; ratio: number } | null> => {
   const dialog = $<HTMLDialogElement>('signature-dialog');
   const pad = $<HTMLCanvasElement>('signature-pad');
   const typed = $<HTMLInputElement>('signature-text');
@@ -77,7 +77,9 @@ export const askSignature = async (): Promise<{ png: string; ratio: number } | n
   let ink = INKS[0]!;
   let strokes: { x: number; y: number }[][] = [];
   let picture: ImageBitmap | null = null;
-  let stored = storedSignatures();
+  // On a website, other pages at the same address could read what is stored.
+  const mayStore = document.body.dataset.hosted === undefined;
+  let stored = mayStore ? storedSignatures() : [];
   let result: string | null = null;
   const stop = new AbortController();
   const { signal } = stop;
@@ -219,7 +221,7 @@ export const askSignature = async (): Promise<{ png: string; ratio: number } | n
       return;
     }
     result = cropped.toDataURL('image/png');
-    if (keep.checked && !storeSignatures([result, ...stored])) {
+    if (mayStore && keep.checked && !storeSignatures([result, ...stored])) {
       toast('This browser wouldn’t keep the signature. You can still place it now.');
     }
   }, { signal });
@@ -227,6 +229,7 @@ export const askSignature = async (): Promise<{ png: string; ratio: number } | n
   typed.value = '';
   file.value = '';
   keep.checked = false;
+  keep.closest('label')!.hidden = !mayStore;
   drawPad();
   showSaved();
   setMode('draw');
@@ -235,5 +238,5 @@ export const askSignature = async (): Promise<{ png: string; ratio: number } | n
     dialog.showModal();
   });
   stop.abort();
-  return result ? { png: result, ratio: await ratioOf(result) } : null;
+  return result ? { src: result, ratio: await ratioOf(result) } : null;
 };

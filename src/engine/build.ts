@@ -6,13 +6,13 @@ import {
   PDFPageLeaf,
   PDFPageTree,
   PDFRef,
-  type PDFDocument,
+  PDFDocument,
 } from '@cantoo/pdf-lib';
 import { annotationFor } from './draw';
 import { flattenForms } from './flatten';
 import { uprightMatrix, uprightSize } from './geometry';
 import { loadPdf } from './inspect';
-import type { BuildInput, ImageMark, PageEntry } from './model';
+import type { BuildInput, ImageMark, PageEntry, PagePicture } from './model';
 import { addRotation } from './model';
 import { pruneDroppedPages } from './prune';
 import {
@@ -28,10 +28,20 @@ import {
   type PageNode,
 } from './pdfutil';
 
-const pngBytes = (dataUrl: string): Uint8Array => {
-  const prefix = 'data:image/png;base64,';
-  if (!dataUrl.startsWith(prefix)) throw new Error('Expected a PNG image');
-  return Uint8Array.from(atob(dataUrl.slice(prefix.length)), (c) => c.charCodeAt(0));
+/** Adds a picture to the document, once however often it is used. */
+const pictureStore = (doc: PDFDocument): ((src: string) => Promise<PDFRef>) => {
+  const stored = new Map<string, Promise<PDFRef>>();
+  const embed = async (src: string): Promise<PDFRef> => {
+    const [, type, data] = /^data:image\/(png|jpeg);base64,(.+)$/s.exec(src) ?? [];
+    if (!data) throw new Error('Expected a PNG or JPEG picture');
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    return (type === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes)).ref;
+  };
+  return (src) => {
+    const ref = stored.get(src) ?? embed(src);
+    stored.set(src, ref);
+    return ref;
+  };
 };
 
 /** Prepares a second copy of a document so single pages can be copied out of it. */
@@ -77,17 +87,17 @@ const blankPage = (doc: PDFDocument, entry: PageEntry): PageNode => {
   return { ref: doc.context.register(node), node };
 };
 
-const drawImages = async (doc: PDFDocument, node: PDFPageLeaf, marks: ImageMark[]): Promise<void> => {
+const drawImages = async (
+  doc: PDFDocument,
+  node: PDFPageLeaf,
+  marks: ImageMark[],
+  picture: (src: string) => Promise<PDFRef>,
+): Promise<void> => {
   const xobjects: Record<string, PDFRef> = {};
   const ops: string[] = [];
-  const names = new Map<string, string>();
-  for (const mark of marks) {
-    let name = names.get(mark.png);
-    if (!name) {
-      name = `PwImage${names.size}`;
-      names.set(mark.png, name);
-      xobjects[name] = (await doc.embedPng(pngBytes(mark.png))).ref;
-    }
+  for (const [i, mark] of marks.entries()) {
+    const name = `PwImage${i}`;
+    xobjects[name] = await picture(mark.src);
     const { w, h } = uprightSize(mark.rect, mark.rot);
     const m = uprightMatrix(mark.rect, mark.rot);
     ops.push(`q ${m.map((v) => v.toFixed(4)).join(' ')} cm ${w.toFixed(4)} 0 0 ${h.toFixed(4)} 0 0 cm /${name} Do Q`);
@@ -95,11 +105,37 @@ const drawImages = async (doc: PDFDocument, node: PDFPageLeaf, marks: ImageMark[
   if (ops.length) drawOnPage(doc.context, node, xobjects, ops.join('\n'));
 };
 
+/** Removes document properties, attached files and app data, which can repeat what a page says. */
+const scrubDocument = (doc: PDFDocument): void => {
+  const { context, catalog } = doc;
+  delete context.trailerInfo.Info;
+  for (const key of ['Metadata', 'PieceInfo', 'AF', 'Collection']) catalog.delete(N(key));
+  const names = dictAt(catalog, 'Names');
+  for (const key of ['EmbeddedFiles', 'JavaScript']) names?.delete(N(key));
+  const form = dictAt(catalog, 'AcroForm');
+  form?.delete(N('XFA'));
+};
+
+/** Makes a new document with one picture on each page. */
+export const picturesToPdf = async (pictures: PagePicture[]): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create();
+  const picture = pictureStore(doc);
+  for (const { src, w, h } of pictures) {
+    // At most as long as an A4 sheet; small pictures keep their size on screen.
+    const scale = Math.min(0.75, 842 / Math.max(w, h));
+    const page = doc.addPage([w * scale, h * scale]);
+    drawOnPage(doc.context, page.node, { PwImage0: await picture(src) }, `${w * scale} 0 0 ${h * scale} 0 0 cm /PwImage0 Do`);
+  }
+  return doc.save({ addDefaultPage: false });
+};
+
 export const buildPdf = async (input: BuildInput): Promise<Uint8Array> => {
-  const { sources, pages, rasters, protect } = input;
+  const { sources, pages, rasters, protect, scrub } = input;
   const base = sources[0];
   if (!base) throw new Error('Nothing to save');
   if (pages.length === 0) throw new Error('A PDF needs at least one page');
+  // Drawing a box over text would only hide it, so refuse rather than pretend.
+  if (pages.some((p) => p.marks.some((m) => m.type === 'redact'))) throw new Error('Blacked-out areas were not applied');
 
   const doc = await loadPdf(base.bytes, base.password);
   const { context } = doc;
@@ -150,6 +186,7 @@ export const buildPdf = async (input: BuildInput): Promise<Uint8Array> => {
   if (!sameOrder) rebuildPageTree(doc, final);
   if (dropped.length) pruneDroppedPages(doc, dropped);
 
+  const picture = pictureStore(doc);
   for (const [i, entry] of pages.entries()) {
     const { node, ref } = final[i]!;
     if (entry.rotation) {
@@ -160,19 +197,20 @@ export const buildPdf = async (input: BuildInput): Promise<Uint8Array> => {
       doc,
       node,
       entry.marks.filter((m): m is ImageMark => m.type === 'image'),
+      picture,
     );
     const refs = annotations(node).map((a) => a.ref);
     for (const mark of entry.marks) {
-      if (mark.type === 'image') continue;
+      if (mark.type === 'image' || mark.type === 'redact') continue;
       const raster = rasters[mark.id];
-      const picture = raster ? (await doc.embedPng(pngBytes(raster))).ref : undefined;
-      refs.push(annotationFor(context, mark, ref, picture));
+      refs.push(annotationFor(context, mark, ref, raster ? await picture(raster) : undefined));
     }
     setAnnotations(context, node, refs);
   }
 
+  if (scrub) scrubDocument(doc);
   await doc.flush();
-  if (!sameOrder) sweep(context);
+  if (!sameOrder || scrub) sweep(context);
   if (context.lookup(context.trailerInfo.Info) instanceof PDFDict) doc.setModificationDate(new Date());
 
   if (protect) {

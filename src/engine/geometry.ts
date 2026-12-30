@@ -99,6 +99,7 @@ export const markBounds = (mark: Mark): Rect => {
       );
     case 'text':
     case 'image':
+    case 'redact':
       return mark.rect;
     case 'note':
       return {

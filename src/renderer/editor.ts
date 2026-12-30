@@ -35,7 +35,8 @@ export class Editor {
   #saved: PageEntry[] = [];
   #undo: PageEntry[][] = [];
   #redo: PageEntry[][] = [];
-  #formsDirty = false;
+  /** Changes that aren't in the page list: form fields and the password */
+  #otherChanges = false;
   #listeners = new Set<() => void>();
 
   onChange(listener: () => void): void {
@@ -46,10 +47,20 @@ export class Editor {
     for (const listener of this.#listeners) listener();
   }
 
-  open(doc: MainDocument, source: Source, pages: PageEntry[]): void {
+  /** `extra` holds pages from other files, which make this a new, unsaved document. */
+  open(doc: MainDocument, source: Source, pages: PageEntry[], extra: { source: Source; pages: PageEntry[] }[] = [], unsaved = false): void {
     this.doc = doc;
     this.pages = this.#initial = this.#saved = pages;
     this.addSource(source);
+    for (const more of extra) this.addSource(more.source);
+    if (extra.length) this.pages = [...pages, ...extra.flatMap((e) => e.pages)];
+    if (unsaved) this.#saved = [];
+    this.#emit();
+  }
+
+  /** Notes a change that undo doesn't cover. */
+  touch(): void {
+    this.#otherChanges = true;
     this.#emit();
   }
 
@@ -61,14 +72,14 @@ export class Editor {
     this.pages = this.#initial = this.#saved = [];
     this.#undo = [];
     this.#redo = [];
-    this.#formsDirty = false;
+    this.#otherChanges = false;
   }
 
   addSource(source: Source): void {
     this.sources.set(source.id, source);
     (source.pdf.annotationStorage as { onSetModified: (() => void) | null }).onSetModified = () => {
-      if (this.#formsDirty) return;
-      this.#formsDirty = true;
+      if (this.#otherChanges) return;
+      this.#otherChanges = true;
       this.#emit();
     };
   }
@@ -78,7 +89,7 @@ export class Editor {
   }
 
   get dirty(): boolean {
-    return !!this.doc && (this.#formsDirty || this.pages !== this.#saved);
+    return !!this.doc && (this.#otherChanges || this.pages !== this.#saved);
   }
 
   get canUndo(): boolean {
@@ -144,10 +155,10 @@ export class Editor {
 
   /** Before writing: edits to form fields made from here on count as new. */
   beginSaving(): () => void {
-    const was = this.#formsDirty;
-    this.#formsDirty = false;
+    const was = this.#otherChanges;
+    this.#otherChanges = false;
     return () => {
-      this.#formsDirty = this.#formsDirty || was;
+      this.#otherChanges = this.#otherChanges || was;
       this.#emit();
     };
   }

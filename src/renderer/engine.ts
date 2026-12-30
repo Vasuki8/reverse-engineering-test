@@ -1,5 +1,5 @@
 import type { EngineReply, EngineRequest } from '../engine/engine.worker';
-import type { BuildInput, InspectResult } from '../engine/model';
+import type { BuildInput, InspectResult, PagePicture } from '../engine/model';
 import { startWorker } from './embedded';
 
 const worker = startWorker('engine.worker.js');
@@ -30,3 +30,5 @@ export const inspect = (bytes: Uint8Array, password?: string): Promise<InspectRe
   send({ job: 'inspect', bytes, password });
 
 export const build = (input: BuildInput): Promise<Uint8Array> => send({ job: 'build', input });
+
+export const picturesToPdf = (pictures: PagePicture[]): Promise<Uint8Array> => send({ job: 'pictures', pictures });

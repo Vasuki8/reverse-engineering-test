@@ -1,5 +1,6 @@
 import { chunkPages, parseRanges } from '../engine/ranges';
 import { $ } from './dom';
+import type { NumberOptions, WatermarkOptions } from './stamp';
 
 /** Opens a dialog and resolves with the button used ('' when dismissed). */
 const ask = (dialog: HTMLDialogElement): Promise<string> =>
@@ -86,3 +87,104 @@ export const askSplit = (pageCount: number): Promise<number[][] | null> => {
 };
 
 export const showShortcuts = (): void => $<HTMLDialogElement>('shortcuts-dialog').showModal();
+
+/**
+ * Runs a dialog that is one form. `read` gets the fields and the button used,
+ * and returns the answer, or a sentence saying what needs fixing.
+ */
+const askForm = <T extends object>(id: string, read: (data: FormData, button: string) => T | string): Promise<T | null> => {
+  const dialog = $<HTMLDialogElement>(id);
+  const form = dialog.querySelector('form')!;
+  const error = dialog.querySelector<HTMLElement>('.error');
+  if (error) error.textContent = '';
+  return new Promise((resolve) => {
+    let result: T | null = null;
+    const onSubmit = (event: SubmitEvent): void => {
+      const button = (event.submitter as HTMLButtonElement | null)?.value ?? '';
+      if (!button) return;
+      const answer = read(new FormData(form), button);
+      if (typeof answer !== 'string') {
+        result = answer;
+        return;
+      }
+      event.preventDefault();
+      if (error) error.textContent = answer;
+    };
+    form.addEventListener('submit', onSubmit);
+    dialog.addEventListener(
+      'close',
+      () => {
+        form.removeEventListener('submit', onSubmit);
+        resolve(result);
+      },
+      { once: true },
+    );
+    dialog.showModal();
+  });
+};
+
+const REMOVE = { remove: true } as const;
+type Removable<T> = T | typeof REMOVE;
+
+export const askNumbers = (existing: boolean): Promise<Removable<NumberOptions> | null> => {
+  $('numbers-remove').hidden = !existing;
+  return askForm('numbers-dialog', (data, button): Removable<NumberOptions> | string => {
+    if (button === 'remove') return REMOVE;
+    const typed = String(data.get('first')).trim();
+    const first = Number(typed);
+    if (!/^\d{1,5}$/.test(typed)) return 'Enter a whole number to start from.';
+    return {
+      place: data.get('place') as NumberOptions['place'],
+      format: data.get('format') as NumberOptions['format'],
+      first,
+      skipFirst: data.has('skip'),
+      size: Number(data.get('size')),
+    };
+  });
+};
+
+export const askWatermark = (existing: boolean): Promise<Removable<WatermarkOptions> | null> => {
+  $('watermark-remove').hidden = !existing;
+  return askForm('watermark-dialog', (data, button): Removable<WatermarkOptions> | string => {
+    if (button === 'remove') return REMOVE;
+    const text = String(data.get('text')).trim();
+    if (!text) return 'Type the words to show.';
+    return { text, color: String(data.get('color')), strength: Number(data.get('strength')), diagonal: data.get('angle') === 'diagonal' };
+  });
+};
+
+export interface PictureOptions {
+  selectedOnly: boolean;
+  type: 'png' | 'jpg';
+  dpi: number;
+}
+
+export const askPictures = (selected: number, total: number): Promise<PictureOptions | null> => {
+  const some = selected > 0 && selected < total;
+  $('pictures-which').hidden = !some;
+  $('pictures-selected').textContent = selected === 1 ? 'Only the selected page' : `Only the ${selected} selected pages`;
+  $<HTMLInputElement>('pictures-all').checked = !some;
+  $<HTMLInputElement>('pictures-some').checked = some;
+  return askForm('pictures-dialog', (data) => ({
+    selectedOnly: some && data.get('which') === 'selected',
+    type: data.get('type') as PictureOptions['type'],
+    dpi: Number(data.get('dpi')),
+  }));
+};
+
+export const askNewPassword = async (existing: boolean): Promise<Removable<{ password: string }> | null> => {
+  const first = $<HTMLInputElement>('protect-password');
+  const second = $<HTMLInputElement>('protect-again');
+  first.value = second.value = '';
+  $('protect-remove').hidden = !existing;
+  try {
+    return await askForm('protect-dialog', (_, button): Removable<{ password: string }> | string => {
+      if (button === 'remove') return REMOVE;
+      if (!first.value) return 'Type a password.';
+      if (first.value !== second.value) return 'The two passwords are different.';
+      return { password: first.value };
+    });
+  } finally {
+    first.value = second.value = '';
+  }
+};

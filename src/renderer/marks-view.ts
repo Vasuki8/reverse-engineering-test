@@ -118,8 +118,12 @@ const draw = (mark: Mark, view: View): SVGElement => {
       return svg(
         'g',
         { transform: css(uprightToScreen(view, mark.rect, mark.rot)).replaceAll(',', '') },
-        svg('image', { href: mark.png, width: w, height: h, preserveAspectRatio: 'none' }),
+        svg('image', { href: mark.src, width: w, height: h, preserveAspectRatio: 'none' }),
       );
+    }
+    case 'redact': {
+      const { x, y, w, h } = mark.rect;
+      return svg('g', { ...page, class: 'redaction' }, svg('rect', { x, y, width: w, height: h, fill: '#000' }));
     }
     case 'note': {
       const s = NOTE_SIZE;

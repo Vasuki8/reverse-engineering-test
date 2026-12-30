@@ -5,5 +5,5 @@ export default defineConfig({
   fullyParallel: true,
   workers: 4,
   timeout: 45_000,
-  use: { viewport: { width: 1280, height: 860 }, trace: 'retain-on-failure' },
+  use: { actionTimeout: 10_000, viewport: { width: 1280, height: 860 }, trace: 'retain-on-failure' },
 });

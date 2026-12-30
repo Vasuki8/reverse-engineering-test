@@ -38,7 +38,9 @@ const fakeDisk = (): void => {
     getFile: async () => {
       const file = window.disk[name];
       if (!file) throw new DOMException('gone', 'NotFoundError');
-      return new File([Uint8Array.from(atob(file.bytes), (c) => c.charCodeAt(0))], name, { lastModified: file.modified });
+      const ending = name.split('.').at(-1)!;
+      const type = ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg' } as Record<string, string>)[ending] ?? '';
+      return new File([Uint8Array.from(atob(file.bytes), (c) => c.charCodeAt(0))], name, { type, lastModified: file.modified });
     },
     requestPermission: async () => window.disk[name]!.permission,
     createWritable: async () => {
@@ -161,9 +163,14 @@ export class App {
     return this.page.locator('#tools').getByRole('button', { name, exact: true });
   }
 
-  async menu(item: string): Promise<void> {
-    await this.page.locator('#file-menu-button').click();
-    await this.page.locator('#file-menu').getByText(item).click();
+  async shape(name: string): Promise<void> {
+    await this.page.locator('#shapes-button').click();
+    await this.page.locator('#shapes-menu').getByText(name).click();
+  }
+
+  async menu(item: string, menu: 'file' | 'insert' | 'zoom' | 'help' = 'file'): Promise<void> {
+    await this.page.locator(`button[commandfor="${menu}-menu"]`).click();
+    await this.page.locator(`#${menu}-menu`).getByText(item).click();
   }
 }
 

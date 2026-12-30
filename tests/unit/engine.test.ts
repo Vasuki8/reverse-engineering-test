@@ -1,6 +1,6 @@
 import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { buildPdf } from '../../src/engine/build';
+import { buildPdf, picturesToPdf } from '../../src/engine/build';
 import { MARK_KEY } from '../../src/engine/draw';
 import { inspectPdf, parseMark } from '../../src/engine/inspect';
 import { chunkPages, parseRanges } from '../../src/engine/ranges';
@@ -165,7 +165,7 @@ describe('marks', () => {
     const out = await buildPdf(
       input(bytes, [
         page('main', 0, {
-          marks: [{ id: 's', type: 'image', color: '#000000', png: RED_PNG, rot: 90, rect: { x: 50, y: 50, w: 40, h: 120 } }],
+          marks: [{ id: 's', type: 'image', color: '#000000', src: RED_PNG, rot: 90, rect: { x: 50, y: 50, w: 40, h: 120 } }],
         }),
       ]),
     );
@@ -173,6 +173,62 @@ describe('marks', () => {
     expect(await (await (await open(out)).getPage(1)).getAnnotations()).toEqual([]);
     expect(decompress(out)).toMatch(/\/Subtype \/Image/);
     expect(await texts(out)).toEqual(['A page 1']);
+  });
+
+  it('stores a picture once, however many pages use it', async () => {
+    const bytes = await (await makePdf('A', 3)).save();
+    const mark = { id: 'w', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 400, h: 500 }, watermark: true } as const;
+    const out = await buildPdf(input(bytes, [0, 1, 2].map((i) => page('main', i, { marks: [mark] }))));
+    qpdfCheck(out);
+    expect(decompress(out).match(/\/Subtype \/Image/g)).toHaveLength(1);
+  });
+
+  it('refuses to save an area that was only covered, not removed', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const marks = [{ id: 'r', type: 'redact', color: '#000000', rect: { x: 40, y: 390, w: 200, h: 40 } }] as const;
+    await expect(buildPdf(input(bytes, [page('main', 0, { marks: [...marks] })]))).rejects.toThrow(/not applied/);
+  });
+
+  it('leaves no trace of a page that was replaced by a picture', async () => {
+    const doc = await makePdf('Hush', 3);
+    doc.setTitle('Hush page 2');
+    await doc.attach(new TextEncoder().encode('Hush page 2'), 'hush.txt', { mimeType: 'text/plain' });
+    addOutline(doc, [{ title: 'Open one', page: 0 }, { title: 'Hush title', page: 1 }]);
+    const field = doc.getForm().createTextField('hush-field');
+    field.setText('hush-value');
+    field.addToPage(doc.getPage(1), { x: 50, y: 300, width: 200, height: 24 });
+    const secrets = ['Hush page 2', 'Hush title', 'hush-value', 'hush-field', 'hush.txt'];
+    const hex = (text: string, digits: number): string =>
+      [...text].map((c) => c.charCodeAt(0).toString(16).padStart(digits, '0')).join('');
+    const found = (raw: string): string[] => {
+      const lower = raw.toLowerCase();
+      return secrets.filter((s) => [s.toLowerCase(), hex(s, 2), hex(s, 4)].some((form) => lower.includes(form)));
+    };
+    // First show that the search would find every one of them.
+    expect(found(decompress(await doc.save()))).toEqual(secrets);
+
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 402, h: 500 } } as const;
+    const out = await buildPdf(
+      input(
+        await doc.save(),
+        [page('main', 0), { id: 'x', source: null, size: { w: 402, h: 500 }, rotation: 0, marks: [picture] }, page('main', 2)],
+        { scrub: true },
+      ),
+    );
+    qpdfCheck(out);
+    expect(await texts(out)).toEqual(['Hush page 1', '', 'Hush page 3']);
+    const raw = decompress(out);
+    expect(found(raw)).toEqual([]);
+    expect(raw).not.toMatch(/EmbeddedFile|\/Info /);
+    expect(raw.toLowerCase()).toContain(hex('Open one', 4));
+  });
+
+  it('turns pictures into pages', async () => {
+    const out = await picturesToPdf([{ src: RED_PNG, w: 400, h: 200 }, { src: RED_PNG, w: 3000, h: 4000 }]);
+    qpdfCheck(out);
+    const doc = await PDFDocument.load(out);
+    expect(doc.getPages().map((p) => [Math.round(p.getWidth()), Math.round(p.getHeight())])).toEqual([[300, 150], [632, 842]]);
+    await expect(picturesToPdf([{ src: 'data:image/svg+xml;base64,PHN2Zy8+', w: 1, h: 1 }])).rejects.toThrow(/PNG or JPEG/);
   });
 
   it('rejects malformed marks from untrusted files', () => {

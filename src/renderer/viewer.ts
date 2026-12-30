@@ -9,7 +9,8 @@ const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
 export class Viewer {
   readonly views = new Map<string, PageView>();
   zoom = 1;
-  fit = true;
+  /** What the zoom follows when the window changes size */
+  fit: 'width' | 'page' | null = 'width';
   currentId: string | null = null;
   onCurrent: () => void = () => {};
   onLayout: () => void = () => {};
@@ -45,7 +46,7 @@ export class Viewer {
       (event) => {
         if (!event.ctrlKey && !event.metaKey) return;
         event.preventDefault();
-        this.fit = false;
+        this.fit = null;
         this.applyZoom(this.zoom * Math.exp(-event.deltaY / 300), false, { x: event.clientX, y: event.clientY });
       },
       { passive: false },
@@ -98,18 +99,29 @@ export class Viewer {
   }
 
   #fitZoom(): number {
-    const widest = Math.max(0, ...[...this.views.values()].map((v) => v.naturalWidth));
-    if (!widest) return 1;
-    return Math.min(2, Math.max(0.1, (this.stage.clientWidth - 2 * GAP) / widest));
+    const sizes = [...this.views.values()].map((v) => v.naturalSize);
+    if (!sizes.length) return 1;
+    // Narrow screens can't spare a wide margin.
+    const gap = this.stage.clientWidth < 600 ? 8 : GAP;
+    const across = (this.stage.clientWidth - 2 * gap) / Math.max(...sizes.map((s) => s.width));
+    const down = (this.stage.clientHeight - 2 * GAP) / Math.max(...sizes.map((s) => s.height));
+    return Math.min(2, Math.max(0.1, this.fit === 'page' ? Math.min(across, down) : across));
   }
 
-  zoomToFit(): void {
-    this.fit = true;
+  zoomToFit(fit: 'width' | 'page' = 'width'): void {
+    const page = this.currentId;
+    this.fit = fit;
     this.applyZoom(this.#fitZoom(), true);
+    if (fit === 'page' && page) this.scrollToPage(page);
+  }
+
+  zoomTo(value: number): void {
+    this.fit = null;
+    this.applyZoom(value);
   }
 
   step(direction: 1 | -1): void {
-    this.fit = false;
+    this.fit = null;
     const next =
       direction > 0 ? STEPS.find((s) => s > this.zoom + 0.005) : STEPS.findLast((s) => s < this.zoom - 0.005);
     if (next) this.applyZoom(next);
@@ -166,13 +178,23 @@ export class Viewer {
     this.onCurrent();
   }
 
-  scrollToPage(id: string, smooth = false): void {
+  /** `down` is how far below the page's top edge to go, as a fraction of its height. */
+  scrollToPage(id: string, smooth = false, down = 0): void {
     const view = this.views.get(id);
     if (!view) return;
-    const top =
-      this.stage.scrollTop + view.el.getBoundingClientRect().top - this.stage.getBoundingClientRect().top - GAP / 2;
+    const box = view.el.getBoundingClientRect();
+    const top = this.stage.scrollTop + box.top + down * box.height - this.stage.getBoundingClientRect().top - GAP / 2;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.stage.scrollTo({ top, behavior: smooth && !calm ? 'smooth' : 'instant' });
+  }
+
+  /** Where the reader is, so that they can be brought back. */
+  get place(): { id: string; down: number } | null {
+    const top = this.stage.getBoundingClientRect().top + GAP / 2;
+    const view = this.viewAt(top);
+    if (!view) return null;
+    const box = view.el.getBoundingClientRect();
+    return { id: view.entry.id, down: (top - box.top) / box.height };
   }
 
   /** Scrolls so that a point on a page is comfortably visible. */

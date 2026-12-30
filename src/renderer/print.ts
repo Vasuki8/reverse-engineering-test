@@ -1,5 +1,6 @@
 import { $, h } from './dom';
-import { closePdf, openPdf, pdfjs } from './pdf';
+import { closePdf, openPdf } from './pdf';
+import { canvasBlob, drawPage } from './pictures';
 
 const DPI = 200;
 
@@ -14,14 +15,8 @@ export const printPdf = async (bytes: Uint8Array, password: string | undefined, 
       progress(i, pdf.numPages);
       const page = await pdf.getPage(i);
       const size = page.getViewport({ scale: 1 });
-      // Very large sheets are drawn a little softer to stay within memory.
-      const scale = Math.min(DPI / 72, Math.sqrt(24_000_000 / (size.width * size.height)));
-      const viewport = page.getViewport({ scale });
-      const canvas = h('canvas', { width: Math.round(viewport.width), height: Math.round(viewport.height) });
-      await page.render({ canvas, viewport, intent: 'print', annotationMode: pdfjs.AnnotationMode.ENABLE }).promise;
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A page could not be prepared for printing.'))), 'image/png'),
-      );
+      const { canvas } = await drawPage(page, DPI, 'print');
+      const blob = await canvasBlob(canvas, 'image/png');
       canvas.width = 0;
       const url = URL.createObjectURL(blob);
       urls.push(url);

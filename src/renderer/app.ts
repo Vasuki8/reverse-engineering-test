@@ -91,6 +91,8 @@ const showBusy = (message: string | null): void => {
 const run = async (failure: string, job: () => Promise<void>): Promise<void> => {
   if (working) return;
   working = true;
+  // Set from start to finish, unlike the message, which only shows for the slow part.
+  document.body.dataset.working = '';
   try {
     await job();
   } catch (error) {
@@ -98,6 +100,7 @@ const run = async (failure: string, job: () => Promise<void>): Promise<void> => 
     toast(`${failure} ${explain(error)}`, 'error');
   } finally {
     working = false;
+    delete document.body.dataset.working;
     showBusy(null);
   }
 };

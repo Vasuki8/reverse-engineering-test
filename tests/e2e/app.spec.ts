@@ -368,7 +368,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
   await page.keyboard.press('Control+s');
   await expect(page.locator('#confirm-title')).toHaveText('This file was changed by another app');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#busy')).toBeHidden();
+  await app.idle();
   expect(await page.evaluate(() => window.disk['a.pdf']!.writes)).toBe(0);
 
   // Permission refused, so it asks for a new file instead, which is then dismissed
@@ -377,7 +377,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
     window.dismissSave = true;
   });
   await page.keyboard.press('Control+s');
-  await expect(page.locator('#busy')).toBeHidden();
+  await app.idle();
   await expect(page.locator('#doc-state')).toContainText('Edited');
   expect(await page.evaluate(() => window.disk['a.pdf']!.writes)).toBe(0);
 

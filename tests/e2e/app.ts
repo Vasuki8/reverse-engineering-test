@@ -109,8 +109,13 @@ export class App {
     await this.ready();
   }
 
+  /** Waits for opening, saving or printing to end. The app ignores other commands until then. */
+  async idle(): Promise<void> {
+    await expect(this.page.locator('body')).not.toHaveAttribute('data-working');
+  }
+
   async ready(): Promise<void> {
-    await expect(this.page.locator('#busy')).toBeHidden();
+    await this.idle();
     await expect(this.sheet(1).locator('.textLayer .endOfContent')).toBeAttached();
   }
 
@@ -124,7 +129,7 @@ export class App {
     const before = await writes();
     await this.page.keyboard.press('Control+s');
     await expect.poll(writes).toBe(before + 1);
-    await expect(this.page.locator('#busy')).toBeHidden();
+    await this.idle();
     await expect(this.page.locator('#doc-state')).toBeEmpty();
   }
 

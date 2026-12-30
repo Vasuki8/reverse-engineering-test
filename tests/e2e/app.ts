@@ -85,7 +85,7 @@ export class App {
     });
   }
 
-  async start(address = pathToFileURL(path.resolve('dist/pagewright.html')).href): Promise<void> {
+  async start(address = pathToFileURL(path.resolve('dist/youkeeppdf.html')).href): Promise<void> {
     await this.page.addInitScript(fakeDisk);
     await this.page.goto(address);
   }
@@ -181,6 +181,6 @@ export const test = base.extend<{ app: App }>({
     await use(app);
     // Every test also proves that nothing went wrong quietly and nothing left the page.
     expect(app.problems).toEqual([]);
-    expect(app.requests.filter((url) => !url.endsWith('/dist/pagewright.html'))).toEqual([]);
+    expect(app.requests.filter((url) => !url.endsWith('/dist/youkeeppdf.html'))).toEqual([]);
   },
 });

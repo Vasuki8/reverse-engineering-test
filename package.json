@@ -1,10 +1,10 @@
 {
-  "name": "pagewright",
+  "name": "youkeeppdf",
   "version": "0.1.0",
   "description": "A PDF editor that runs in Chrome from a single HTML file. Documents never leave the computer.",
   "private": true,
   "license": "UNLICENSED",
-  "author": "Pagewright",
+  "author": "YouKeepPDF",
   "devDependencies": {
     "@cantoo/pdf-lib": "2.11.1",
     "@fontsource/caveat": "6.0.2",

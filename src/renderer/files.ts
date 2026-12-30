@@ -170,6 +170,7 @@ export const explain = (error: unknown): string => {
   }
 };
 
+// The app's first name. Renaming this would lose the signatures people have already saved.
 const SIGNATURES = 'pagewright-signatures';
 const isSignature = (s: unknown): s is string =>
   typeof s === 'string' && s.startsWith('data:image/png;base64,') && s.length < 2e6;

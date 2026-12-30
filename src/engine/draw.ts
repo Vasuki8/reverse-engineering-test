@@ -23,7 +23,10 @@ import { encodeWinAnsi } from './winansi';
 /** Marks saved as annotations. The others become part of the page. */
 export type AnnotationMark = Exclude<Mark, { type: 'image' | 'redact' }>;
 
-/** Private key that lets this app reopen its own marks as editable objects. */
+/**
+ * Private key that lets this app reopen its own marks as editable objects.
+ * It is the app's first name. Changing it would lock the marks in files people have already saved.
+ */
 export const MARK_KEY = 'PagewrightMark';
 
 /** Baseline offset from the top of a line, in ems. Matches the on-screen text. */

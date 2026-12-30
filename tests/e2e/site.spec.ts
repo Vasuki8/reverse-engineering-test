@@ -9,7 +9,7 @@ import { App, expect } from './app';
 
 const PUBLISHER = 'pub-1234567890123456';
 const settings = {
-  name: 'Pagewright',
+  name: 'YouKeepPDF',
   url: 'https://example.com',
   operator: 'Example & Co',
   contactEmail: 'hello@example.com',
@@ -79,7 +79,7 @@ test('has no trace of ads until there is a publisher ID', ({ folder }) => {
 });
 
 test('won’t build a site that isn’t ready, but shows a preview', ({ folder }) => {
-  const blank = { name: 'Pagewright', url: '', operator: '', contactEmail: '', adsense: { publisherId: 'ca-pub-1', homeSlot: '', guideSlot: '', guideEndSlot: '' } };
+  const blank = { name: 'YouKeepPDF', url: '', operator: '', contactEmail: '', adsense: { publisherId: 'ca-pub-1', homeSlot: '', guideSlot: '', guideEndSlot: '' } };
   const refused = build(folder, blank);
   expect(refused.ok).toBe(false);
   for (const setting of ['url', 'contactEmail', 'adsense.publisherId']) expect(refused.output).toContain(setting);

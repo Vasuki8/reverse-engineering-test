@@ -1064,9 +1064,9 @@ const refresh = (): void => {
   lastPages = editor.pages;
   $<HTMLButtonElement>('undo').disabled = !editor.canUndo;
   $<HTMLButtonElement>('redo').disabled = !editor.canRedo;
-  $('doc-name').textContent = doc?.name ?? 'Pagewright';
+  $('doc-name').textContent = doc?.name ?? 'YouKeepPDF';
   $('doc-state').textContent = editor.dirty ? '– Edited' : '';
-  document.title = doc ? `${editor.dirty ? '• ' : ''}${doc.name} – Pagewright` : 'Pagewright';
+  document.title = doc ? `${editor.dirty ? '• ' : ''}${doc.name} – YouKeepPDF` : 'YouKeepPDF';
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-needs-doc]')) el.disabled = !doc;
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-needs-arrange]')) el.disabled = !doc || !limits().assemble;
 };

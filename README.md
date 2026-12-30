@@ -1,11 +1,11 @@
-# Pagewright
+# YouKeepPDF
 
 A PDF editor that runs in Chrome, where your PDFs never leave your computer. It comes in two forms:
 
 - **One HTML file** that you open yourself. It works offline, with no account, server or installation.
 - **A website** with the same editor, plus a home page and guides that can carry ads. See [Put it online](#put-it-online).
 
-"Pagewright" is a working name. It hasn't been checked for trademark conflicts.
+The name hasn't been checked for trademark conflicts.
 
 ## What it does
 
@@ -28,7 +28,7 @@ npm ci
 npm run build
 ```
 
-Then open `dist/pagewright.html` in Chrome. You can copy that file anywhere.
+Then open `dist/youkeeppdf.html` in Chrome. You can copy that file anywhere.
 
 In Chrome and Edge, Save writes back to the file you opened, after Chrome asks for permission. Other browsers download a copy instead; only Chromium has been tested.
 
@@ -89,7 +89,7 @@ Leave the host's own analytics and script features off for `/editor/`. The edito
 
 | Command | What it does |
 |---|---|
-| `npm run build` | Builds `dist/pagewright.html` |
+| `npm run build` | Builds `dist/youkeeppdf.html` |
 | `npm run site` | Builds the website in `dist/site` |
 | `npm run site:preview` | Builds the website without settings and shows it on your computer |
 | `npm run typecheck` | Checks types |

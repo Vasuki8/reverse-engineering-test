@@ -44,7 +44,7 @@ test('opens a document and shows its pages', async ({ app, page }) => {
   await page.locator('#page-number').fill('3');
   await page.keyboard.press('Enter');
   await expect(app.thumb(3)).toHaveAttribute('aria-current');
-  await expect(page).toHaveTitle('three.pdf – Pagewright');
+  await expect(page).toHaveTitle('three.pdf – YouKeepPDF');
 });
 
 test('the page is not allowed to contact anything', async ({ app, page }) => {

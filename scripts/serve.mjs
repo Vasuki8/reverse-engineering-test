@@ -12,12 +12,13 @@ const rules = readFileSync(join(root, '_headers'), 'utf8')
   .split(/\n\n/)
   .map((block) => {
     const [path, ...lines] = block.split('\n');
-    return { prefix: path.replace('*', ''), headers: lines.map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]) };
+    const matches = path.endsWith('*') ? (p) => p.startsWith(path.slice(0, -1)) : (p) => p === path;
+    return { matches, headers: lines.map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]) };
   });
 
 createServer((request, response) => {
   const path = posix.normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-  for (const { prefix, headers } of rules) if (path.startsWith(prefix)) for (const [key, value] of headers) response.setHeader(key, value);
+  for (const { matches, headers } of rules) if (matches(path)) for (const [key, value] of headers) response.setHeader(key, value);
   let file = join(root, path);
   if (existsSync(file) && statSync(file).isDirectory()) {
     if (!path.endsWith('/')) return response.writeHead(308, { location: `${path}/` }).end();

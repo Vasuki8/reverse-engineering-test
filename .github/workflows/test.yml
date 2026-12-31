@@ -23,6 +23,8 @@ jobs:
         run: npm run typecheck
       - name: Test the PDF engine
         run: npm test
+      - name: Build the site with its real settings
+        run: npm run site
 
   browser:
     name: ${{ matrix.name }}

@@ -145,6 +145,13 @@ test('sends the headers that protect the editor', async ({ page, site }) => {
   await expect(page.locator('#help-menu a')).toHaveAttribute('href', '/guides/');
 });
 
+test('tells the host not to add anything to the pages', async ({ request, site }) => {
+  const pages = [...read(site.dir, 'sitemap.xml').matchAll(/<loc>https:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]!);
+  expect(pages).toEqual(expect.arrayContaining(['/', '/privacy/', '/guides/merge-pdf-files/']));
+  // Values from several matching rules would be joined, so each page must match only one.
+  for (const page of pages) expect((await request.get(site.address + page)).headers()['cache-control'], page).toBe('public, max-age=0, must-revalidate, no-transform');
+});
+
 test('fits narrow screens', async ({ browser, site }) => {
   const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
   for (const address of ['/', '/guides/', '/guides/pdf-to-pictures/', '/privacy/', '/nowhere']) {

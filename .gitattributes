@@ -1,3 +1,0 @@
-# The same line endings everywhere, so that the site also builds on Windows
-* text=auto eol=lf
-*.webp binary

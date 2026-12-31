@@ -1,8 +1,0 @@
-node_modules/
-dist/
-.wrangler/
-release/
-test-results/
-playwright-report/
-*.log
-.DS_Store

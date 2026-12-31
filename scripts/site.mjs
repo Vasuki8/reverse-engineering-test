@@ -26,7 +26,6 @@ const problems = [];
 const need = (ok, message) => ok || problems.push(message);
 need(url, 'url: the address of the site, such as https://example.com');
 need(!url || /^https:\/\/[^/]+$/.test(url), 'url: must start with https:// and have nothing after the domain');
-need(contactEmail, 'contactEmail: an address visitors can write to. It will be public.');
 need(!publisherId || /^pub-\d{16}$/.test(publisherId), 'adsense.publisherId: looks like pub- followed by 16 digits');
 for (const [key, slot] of Object.entries({ homeSlot, guideSlot, guideEndSlot })) {
   need(!slot || /^\d+$/.test(slot), `adsense.${key}: the ad unit’s number, digits only`);
@@ -53,13 +52,12 @@ const guides = readdirSync('site/guides')
   .map((file) => ({ slug: file.replace('.html', ''), ...read(join('site/guides', file)) }))
   .sort((a, b) => a.order - b.order);
 
-const missing = (what) => `<span class="missing">[${what} goes here]</span>`;
 const hasAds = !!publisherId || preview;
 const values = {
   name: escape(name),
   date: new Date().toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }),
-  contact: contactEmail ? `<a href="mailto:${escape(contactEmail)}">${escape(contactEmail)}</a>` : missing('your contact address'),
-  operatorLine: operator ? `${escape(name)} is run by ${escape(operator)}.` : '',
+  contact: contactEmail && `<a href="mailto:${escape(contactEmail)}">${escape(contactEmail)}</a>`,
+  operatorLine: operator ? `<p>${escape(name)} is run by ${escape(operator)}.</p>` : '',
   funding: hasAds
     ? `It’s free to use. The home page and the guides carry ads, which pay for the site. The editor has none, because an ad network’s code could then read the document you have open.`
     : `It’s free to use, and there are no ads.`,
@@ -77,8 +75,9 @@ const values = {
 <p>This website doesn’t set cookies, and has no ads or visitor tracking.</p>`,
   guideList: `<ul class="jobs">${guides.map((g) => `<li><a href="/guides/${g.slug}/">${escape(g.name)}</a><p>${escape(g.summary)}</p></li>`).join('')}</ul>`,
 };
+// Text between {{#contact}} and {{/contact}} is left out when there is no contact address.
 const fill = (text, extra = {}) =>
-  text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+  text.replace(/\{\{#contact\}\}([^]*?)\{\{\/contact\}\}/g, contactEmail ? '$1' : '').replace(/\{\{(\w+)\}\}/g, (_, key) => {
     const value = { ...values, ...extra }[key];
     if (value === undefined) throw new Error(`Nothing to put in {{${key}}}`);
     return value;
@@ -147,7 +146,7 @@ ${main}
 <footer>
   <nav aria-label="All pages">
     <ul>${guides.map((g) => `<li>${link(`/guides/${g.slug}/`, escape(g.name))}</li>`).join('')}</ul>
-    <ul><li>${link('/about/', 'About and contact')}</li><li>${link('/privacy/', 'Privacy')}</li><li>${link('/terms/', 'Terms of use')}</li></ul>
+    <ul><li>${link('/about/', contactEmail ? 'About and contact' : 'About')}</li><li>${link('/privacy/', 'Privacy')}</li><li>${link('/terms/', 'Terms of use')}</li></ul>
   </nav>
   <p>Your documents never leave your device.</p>
 </footer>
@@ -253,5 +252,6 @@ if (url) {
 if (publisherId) write('ads.txt', `google.com, ${publisherId}, DIRECT, f08c47fec0942fa0\n`);
 
 console.log(`${out}  ${pages.length} pages and the editor${preview ? ', with sample ad spaces' : publisherId ? ', with ads' : ', without ads'}`);
+if (!contactEmail) problems.push('contactEmail: optional here, but privacy laws and ad networks may expect a way to reach you');
 if (!operator) problems.push('operator: optional here, but many countries require a business site to say who runs it');
 if (problems.length) console.log(`To fill in or check before going live, in ${options.config}:\n  ${problems.join('\n  ')}`);

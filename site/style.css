@@ -62,7 +62,6 @@ kbd, code { padding: .08em .4em; border: 1px solid var(--line); border-radius: .
 table { inline-size: 100%; border-collapse: collapse; }
 th, td { padding: .55rem .8rem .55rem 0; border-block-end: 1px solid var(--line); text-align: start; }
 th { color: var(--soft); font-weight: 600; }
-.missing { background: var(--pen); }
 
 /* Room is kept for the ad before it loads. Set well apart so that nobody clicks it by mistake. */
 .ad { clear: both; margin-block: 3.5rem; padding-block: .5rem 1rem; border-block: 1px solid var(--line); }

@@ -91,7 +91,7 @@ export const setAnnotations = (context: PDFContext, node: PDFPageLeaf, refs: PDF
   node.set(N('Annots'), array);
 };
 
-const copyDict = (context: PDFContext, source: PDFDict | undefined): PDFDict => {
+export const copyDict = (context: PDFContext, source: PDFDict | undefined): PDFDict => {
   const copy = PDFDict.withContext(context);
   for (const [key, value] of source?.entries() ?? []) copy.set(key, value);
   return copy;

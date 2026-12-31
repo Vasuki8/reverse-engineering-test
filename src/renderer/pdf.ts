@@ -1,4 +1,5 @@
-import * as pdfjs from 'pdfjs-dist';
+// This build also runs in browsers that are a few years old.
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { embedded, startWorker } from './embedded';
 

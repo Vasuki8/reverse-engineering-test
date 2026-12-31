@@ -1,10 +1,10 @@
 {
-  "name": "pagewright",
+  "name": "youkeeppdf",
   "version": "0.1.0",
-  "description": "A PDF editor that runs in Chrome from a single HTML file. Documents never leave the computer.",
+  "description": "A website for editing PDFs in any current browser. Documents never leave the device.",
   "private": true,
   "license": "UNLICENSED",
-  "author": "Pagewright",
+  "author": "YouKeepPDF",
   "devDependencies": {
     "@cantoo/pdf-lib": "2.11.1",
     "@fontsource/caveat": "6.0.2",
@@ -19,9 +19,10 @@
   },
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "site": "node scripts/site.mjs",
+    "site:preview": "node scripts/site.mjs --preview && node scripts/serve.mjs",
     "typecheck": "tsc -p .",
     "test": "vitest run --dir tests/unit",
-    "test:e2e": "node scripts/build.mjs && playwright test"
+    "test:e2e": "node scripts/site.mjs --preview && playwright test"
   }
 }

@@ -20,7 +20,13 @@ import {
 } from './model';
 import { encodeWinAnsi } from './winansi';
 
-/** Private key that lets this app reopen its own marks as editable objects. */
+/** Marks saved as annotations. The others become part of the page. */
+export type AnnotationMark = Exclude<Mark, { type: 'image' | 'redact' }>;
+
+/**
+ * Private key that lets this app reopen its own marks as editable objects.
+ * It is the app's first name. Changing it would lock the marks in files people have already saved.
+ */
 export const MARK_KEY = 'PagewrightMark';
 
 /** Baseline offset from the top of a line, in ems. Matches the on-screen text. */
@@ -104,7 +110,7 @@ interface Appearance {
 const strokeStyle = (color: string, width: number): string =>
   `${rgbOps(color)} RG ${n(width)} w 1 J 1 j`;
 
-const appearance = (mark: Exclude<Mark, { type: 'image' }>, raster?: PDFRef): Appearance => {
+const appearance = (mark: AnnotationMark, raster?: PDFRef): Appearance => {
   switch (mark.type) {
     case 'highlight':
       return {
@@ -212,7 +218,7 @@ const SUBTYPE = {
   note: 'Text',
 } as const;
 
-const typeSpecific = (mark: Exclude<Mark, { type: 'image' }>): Record<string, unknown> => {
+const typeSpecific = (mark: AnnotationMark): Record<string, unknown> => {
   switch (mark.type) {
     case 'highlight':
     case 'underline':
@@ -262,7 +268,7 @@ const typeSpecific = (mark: Exclude<Mark, { type: 'image' }>): Record<string, un
 /** Builds a standard PDF annotation, so other PDF apps can show and edit the mark. */
 export const annotationFor = (
   context: PDFContext,
-  mark: Exclude<Mark, { type: 'image' }>,
+  mark: AnnotationMark,
   pageRef: PDFRef,
   raster?: PDFRef,
 ): PDFRef => {

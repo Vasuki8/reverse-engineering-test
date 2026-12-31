@@ -1,5 +1,3 @@
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 export { expect };
@@ -38,7 +36,9 @@ const fakeDisk = (): void => {
     getFile: async () => {
       const file = window.disk[name];
       if (!file) throw new DOMException('gone', 'NotFoundError');
-      return new File([Uint8Array.from(atob(file.bytes), (c) => c.charCodeAt(0))], name, { lastModified: file.modified });
+      const ending = name.split('.').at(-1)!;
+      const type = ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg' } as Record<string, string>)[ending] ?? '';
+      return new File([Uint8Array.from(atob(file.bytes), (c) => c.charCodeAt(0))], name, { type, lastModified: file.modified });
     },
     requestPermission: async () => window.disk[name]!.permission,
     createWritable: async () => {
@@ -69,6 +69,21 @@ const fakeDisk = (): void => {
   });
 };
 
+/**
+ * Opens the editor. Playwright's Firefox now and then misses the message that
+ * the page has loaded. If the page itself says that it has, it's opened again.
+ */
+export const visit = async (page: Page, address = '/editor/'): Promise<void> => {
+  if (page.context().browser()?.browserType().name() !== 'firefox') return void (await page.goto(address));
+  try {
+    await page.goto(address, { timeout: 15_000 });
+  } catch (error) {
+    const state = await page.evaluate(() => `${location.pathname} ${document.readyState}`);
+    if (state !== `${new URL(address, 'http://localhost').pathname} complete`) throw error;
+    await page.goto(address);
+  }
+};
+
 export class App {
   readonly problems: string[] = [];
   readonly requests: string[] = [];
@@ -79,13 +94,14 @@ export class App {
       if (m.type() === 'error') this.problems.push(m.text());
     });
     page.context().on('request', (r) => {
-      if (!/^(data|blob):/.test(r.url())) this.requests.push(r.url());
+      // Edge shows its own downloads panel, which counts as one of the pages.
+      if (!/^(data|blob|edge):/.test(r.url())) this.requests.push(r.url());
     });
   }
 
-  async start(): Promise<void> {
+  async start(address = '/editor/'): Promise<void> {
     await this.page.addInitScript(fakeDisk);
-    await this.page.goto(pathToFileURL(path.resolve('dist/pagewright.html')).href);
+    await visit(this.page, address);
   }
 
   async put(name: string, bytes: Uint8Array): Promise<void> {
@@ -119,6 +135,12 @@ export class App {
     await expect(this.sheet(1).locator('.textLayer .endOfContent')).toBeAttached();
   }
 
+  /** Presses a shortcut the way this computer writes it: with ⌘ on a Mac. */
+  async press(keys: string): Promise<void> {
+    const mac = await this.page.evaluate(() => navigator.userAgent.includes('Mac'));
+    await this.page.keyboard.press(mac ? keys.replace('Control', 'Meta') : keys);
+  }
+
   async read(name: string): Promise<Uint8Array> {
     return Uint8Array.from(Buffer.from(await this.page.evaluate((n) => window.disk[n]!.bytes, name), 'base64'));
   }
@@ -127,7 +149,7 @@ export class App {
     const writes = (): Promise<number> =>
       this.page.evaluate(() => Object.values(window.disk).reduce((sum, file) => sum + file.writes, 0));
     const before = await writes();
-    await this.page.keyboard.press('Control+s');
+    await this.press('Control+s');
     await expect.poll(writes).toBe(before + 1);
     await this.idle();
     await expect(this.page.locator('#doc-state')).toBeEmpty();
@@ -161,9 +183,14 @@ export class App {
     return this.page.locator('#tools').getByRole('button', { name, exact: true });
   }
 
-  async menu(item: string): Promise<void> {
-    await this.page.locator('#file-menu-button').click();
-    await this.page.locator('#file-menu').getByText(item).click();
+  async shape(name: string): Promise<void> {
+    await this.page.locator('#shapes-button').click();
+    await this.page.locator('#shapes-menu').getByText(name).click();
+  }
+
+  async menu(item: string, menu: 'file' | 'insert' | 'zoom' | 'help' = 'file'): Promise<void> {
+    await this.page.locator(`button[commandfor="${menu}-menu"]`).click();
+    await this.page.locator(`#${menu}-menu`).getByText(item).click();
   }
 }
 
@@ -174,6 +201,6 @@ export const test = base.extend<{ app: App }>({
     await use(app);
     // Every test also proves that nothing went wrong quietly and nothing left the page.
     expect(app.problems).toEqual([]);
-    expect(app.requests.filter((url) => !url.endsWith('/dist/pagewright.html'))).toEqual([]);
+    expect(app.requests.filter((url) => !url.endsWith('/editor/'))).toEqual([]);
   },
 });

@@ -30,6 +30,8 @@ interface MarkBase {
 export interface MarkupMark extends MarkBase {
   type: 'highlight' | 'underline' | 'strike';
   rects: Rect[];
+  /** The words that were marked, for the list of comments */
+  text?: string;
   /** View rotation when the mark was made, so "under" means under as read. */
   rot: Rotation;
 }
@@ -61,6 +63,8 @@ export interface TextMark extends MarkBase {
   lines: string[];
   size: number;
   rot: Rotation;
+  /** Added as a page number, so numbering again replaces it. */
+  numbering?: boolean;
 }
 
 export interface NoteMark extends MarkBase {
@@ -70,13 +74,24 @@ export interface NoteMark extends MarkBase {
   rot: Rotation;
 }
 
-/** A signature or initials. Baked into the page on save. */
+/** A signature, photo or watermark. Baked into the page on save. */
 export interface ImageMark extends MarkBase {
   type: 'image';
   rect: Rect;
-  /** PNG data URL */
-  png: string;
+  /** PNG or JPEG data URL */
+  src: string;
   rot: Rotation;
+  /** Covers the whole page and ignores clicks, so what is below stays in reach. */
+  watermark?: boolean;
+}
+
+/**
+ * An area to remove for good. The engine never sees these: before saving, the
+ * page is turned into a picture with the area painted over.
+ */
+export interface RedactMark extends MarkBase {
+  type: 'redact';
+  rect: Rect;
 }
 
 export type Mark =
@@ -86,7 +101,8 @@ export type Mark =
   | LineMark
   | TextMark
   | NoteMark
-  | ImageMark;
+  | ImageMark
+  | RedactMark;
 
 export type MarkType = Mark['type'];
 
@@ -133,8 +149,17 @@ export interface BuildInput {
   pages: PageEntry[];
   /** PNGs for text the built-in PDF fonts cannot show, by mark id. */
   rasters: Record<string, string>;
+  /** Also remove places where blacked-out text could survive: properties and attached files. */
+  scrub?: boolean;
   /** Set when the original was encrypted, so the copy is protected the same way. */
   protect?: { password: string; permissions: Permissions & { print: boolean; copy: boolean } };
+}
+
+/** A picture to turn into a page, with its size in pixels. */
+export interface PagePicture {
+  src: string;
+  w: number;
+  h: number;
 }
 
 export const uid = (): string => crypto.randomUUID();

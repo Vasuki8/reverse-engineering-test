@@ -22,7 +22,7 @@ import type { Viewer } from './viewer';
 
 export type Tool =
   | 'select' | 'highlight' | 'underline' | 'strike' | 'draw' | 'text' | 'note'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'sign';
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'check' | 'cross' | 'image' | 'redact' | 'sign';
 
 export interface Style {
   color: string;
@@ -45,6 +45,8 @@ export const styleGroup = (type: Tool | Mark['type']): StyleGroup | null => {
     case 'ellipse':
     case 'line':
     case 'arrow':
+    case 'check':
+    case 'cross':
       return 'ink';
     case 'text':
       return 'text';
@@ -94,9 +96,31 @@ const touches = (mark: Mark, p: Pt, slack: number): boolean => {
       const d = Math.hypot((p.x - x - rx) / rx, (p.y - y - ry) / ry);
       return Math.abs(d - 1) * Math.min(rx, ry) <= mark.width / 2 + slack;
     }
+    case 'image':
+      return !mark.watermark && inside(p, mark.rect, slack / 2);
     default:
       return inside(p, markBounds(mark), slack / 2);
   }
+};
+
+/** Ticks and crosses as pen strokes, in sixths of their size, as the reader sees them. */
+const SIGNS: Record<'check' | 'cross', [number, number][][]> = {
+  check: [[[-3, 0], [-1, 2.4]], [[-1, 2.4], [3, -2.6]]],
+  cross: [[[-2.4, -2.4], [2.4, 2.4]], [[-2.4, 2.4], [2.4, -2.4]]],
+};
+const SIGN_SIZE = 12;
+
+const caretAt = (x: number, y: number): { node: Node; offset: number } | null => {
+  let found: { node: Node; offset: number } | null = null;
+  if ('caretPositionFromPoint' in document) {
+    const position = document.caretPositionFromPoint(x, y);
+    found = position && { node: position.offsetNode, offset: position.offset };
+  } else {
+    // Safari's older name for it
+    const range = (document as Document).caretRangeFromPoint(x, y);
+    found = range && { node: range.startContainer, offset: range.startOffset };
+  }
+  return found?.node.nodeType === Node.TEXT_NODE ? found : null;
 };
 
 type Drag =
@@ -105,12 +129,15 @@ type Drag =
   | { kind: 'draw'; points: Pt[] }
   | { kind: 'shape'; from: Pt }
   | { kind: 'area'; from: Pt }
+  /** Marking text with a finger, where a drag would otherwise scroll */
+  | { kind: 'words'; node: Node; offset: number }
   | { kind: 'text'; from: Pt };
 
 export class Tools {
   tool: Tool = 'select';
   selected: { pageId: string; markId: string } | null = null;
-  signature: { png: string; ratio: number } | null = null;
+  /** The signature or picture waiting to be placed. `width` is in points. */
+  stamp: { src: string; ratio: number; width?: number } | null = null;
   styles: Record<StyleGroup, Style> = {
     highlight: { color: '#ffd54a', width: 1, size: 12 },
     line: { color: '#c8322b', width: 1, size: 12 },
@@ -255,7 +282,7 @@ export class Tools {
     });
     let handles: [string, number, number][] = [];
     if (this.allowed()) {
-      if (mark.type === 'rect' || mark.type === 'ellipse' || mark.type === 'image') {
+      if (mark.type === 'rect' || mark.type === 'ellipse' || mark.type === 'image' || mark.type === 'redact') {
         handles = [['nw', 0, 0], ['ne', 1, 0], ['se', 1, 1], ['sw', 0, 1]];
       } else if (mark.type === 'text' && mark.rot === view.rotation) {
         handles = [['w', 0, 0.5], ['e', 1, 0.5]];
@@ -334,6 +361,10 @@ export class Tools {
     if (isMarkup(tool)) {
       // Scans have no text to select, so drag out an area instead.
       if (view.rendered && !view.textDiv?.textContent) this.#capture(event, view, { kind: 'area', from: p });
+      else if (event.pointerType === 'touch') {
+        const caret = caretAt(event.clientX, event.clientY);
+        if (caret && view.textDiv?.contains(caret.node)) this.#capture(event, view, { kind: 'words', ...caret });
+      }
       return;
     }
     if (tool === 'draw') this.#capture(event, view, { kind: 'draw', points: [p] });
@@ -349,9 +380,12 @@ export class Tools {
         rot: view.rotation,
       };
       this.#editNote(view, note, true);
-    } else if (tool === 'sign') {
+    } else if (tool === 'sign' || tool === 'image') {
       event.preventDefault();
-      this.placeSignature(view, p);
+      this.placeStamp(view, p);
+    } else if (tool === 'check' || tool === 'cross') {
+      event.preventDefault();
+      this.editor.addMark(view.entry.id, this.#sign(view, tool, p));
     } else this.#capture(event, view, { kind: 'shape', from: p });
   }
 
@@ -384,6 +418,11 @@ export class Tools {
         }
         view.draft = this.#newMark(view, drag, p, event);
         break;
+      case 'words': {
+        const caret = caretAt(event.clientX, event.clientY);
+        if (caret) getSelection()?.setBaseAndExtent(drag.node, drag.offset, caret.node, caret.offset);
+        return;
+      }
       default:
         view.draft = this.#newMark(view, drag, p, event);
     }
@@ -409,6 +448,10 @@ export class Tools {
       this.#startText(view, drag.from, p);
       return;
     }
+    if (drag.kind === 'words') {
+      if (isMarkup(this.tool)) this.#markSelection(this.tool);
+      return;
+    }
     if (!draft) {
       view.drawMarks();
       return;
@@ -420,7 +463,8 @@ export class Tools {
       return;
     }
     this.editor.addMark(pageId, draft);
-    if (drag.kind === 'shape') {
+    // Blacking out usually takes several areas, so that tool stays on.
+    if (drag.kind === 'shape' && draft.type !== 'redact') {
       this.setTool('select');
       this.select({ pageId, markId: draft.id });
     }
@@ -448,8 +492,8 @@ export class Tools {
     const view = this.#viewOf(event);
     if (!view) return;
     const p = this.#point(view, event);
-    if (this.tool === 'sign' && this.signature) {
-      drawMarks(svg('g'), this.#ghost, [this.#signatureMark(view, p)], view.view);
+    if ((this.tool === 'sign' || this.tool === 'image') && this.stamp) {
+      drawMarks(svg('g'), this.#ghost, [this.#stampMark(view, p)], view.view);
       if (this.#ghost.parentElement !== view.el) view.el.append(this.#ghost);
       return;
     }
@@ -505,6 +549,7 @@ export class Tools {
       h: Math.abs(to.y - from.y),
     };
     const id = this.#stableId(view);
+    if (tool === 'redact') return { ...id, type: 'redact', color: '#000000', rect };
     if (drag.kind === 'area') {
       const type = tool as 'highlight' | 'underline' | 'strike';
       return { ...id, type, color: this.styles[type === 'highlight' ? 'highlight' : 'line'].color, rects: [rect], rot: view.rotation };
@@ -548,7 +593,16 @@ export class Tools {
       const half = mark.width / 2;
       return { ...mark, rect: { x: rect.x + half, y: rect.y + half, w: Math.max(1, rect.w - mark.width), h: Math.max(1, rect.h - mark.width) } };
     }
-    return mark.type === 'image' ? { ...mark, rect } : mark;
+    return mark.type === 'image' || mark.type === 'redact' ? { ...mark, rect } : mark;
+  }
+
+  #sign(view: PageView, type: 'check' | 'cross', at: Pt): Mark {
+    const { color, width } = this.styles.ink;
+    const { scale } = view.view;
+    const middle = toScreen(view.view, at);
+    const unit = (SIGN_SIZE / 6) * scale;
+    const strokes = SIGNS[type].map((s) => s.map(([x, y]) => toPage(view.view, { x: middle.x + x * unit, y: middle.y + y * unit })));
+    return { id: uid(), type: 'ink', color, width, strokes };
   }
 
   // ------------------------------------------------------------ marking selected text
@@ -561,19 +615,20 @@ export class Tools {
     let next = this.editor.pages;
     for (const view of this.viewer.views.values()) {
       if (!view.textDiv || !range.intersectsNode(view.textDiv)) continue;
-      const rects = this.#textRects(view, range);
+      const { rects, text } = this.#textRects(view, range);
       if (rects.length === 0) continue;
-      const mark: Mark = { id: uid(), type, color, rects, rot: view.rotation };
+      const mark: Mark = { id: uid(), type, color, rects, text, rot: view.rotation };
       next = next.map((p) => (p.id === view.entry.id ? { ...p, marks: [...p.marks, mark] } : p));
     }
     selection.removeAllRanges();
     this.editor.commit(next);
   }
 
-  /** One box per line of selected text, in page space. */
-  #textRects(view: PageView, range: Range): Rect[] {
+  /** The selected words, and one box per line of them in page space. */
+  #textRects(view: PageView, range: Range): { rects: Rect[]; text: string } {
     const origin = view.el.getBoundingClientRect();
     const boxes: Rect[] = [];
+    const words: string[] = [];
     const walker = document.createTreeWalker(view.textDiv!, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!range.intersectsNode(node)) continue;
@@ -582,6 +637,7 @@ export class Tools {
       if (node === range.startContainer) part.setStart(node, range.startOffset);
       if (node === range.endContainer) part.setEnd(node, range.endOffset);
       if (part.collapsed || !part.toString().trim()) continue;
+      words.push(part.toString());
       for (const r of part.getClientRects()) {
         if (r.width > 0.5 && r.height > 0.5) boxes.push({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height });
       }
@@ -600,36 +656,40 @@ export class Tools {
         last.h = bottom - last.y;
       } else lines.push({ ...box });
     }
-    return lines.map((r) => rectToPage(view.view, r));
+    return { rects: lines.map((r) => rectToPage(view.view, r)), text: words.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300) };
   }
 
   // ------------------------------------------------------------ signatures
 
-  #signatureMark(view: PageView, center: Pt): Mark {
-    const { png, ratio } = this.signature!;
+  #stampMark(view: PageView, center: Pt): Mark {
+    const { src, ratio, width = 170 } = this.stamp!;
     const page = view.box as [number, number, number, number];
     const available = uprightSize({ x: 0, y: 0, w: page[2] - page[0], h: page[3] - page[1] }, view.rotation).w;
-    const w = Math.min(170, available * 0.4);
-    const h = w / ratio;
+    let w = Math.min(width, available * 0.4);
+    let h = w / ratio;
+    if (h > available * 0.6) {
+      h = available * 0.6;
+      w = h * ratio;
+    }
     const turned = view.rotation % 180 !== 0;
     const size = turned ? { w: h, h: w } : { w, h };
     return {
       id: 'ghost',
       type: 'image',
       color: '#000000',
-      png,
+      src,
       rot: view.rotation,
       rect: { x: center.x - size.w / 2, y: center.y - size.h / 2, ...size },
     };
   }
 
-  placeSignature(view: PageView, at: Pt): void {
-    if (!this.signature) return;
-    const mark = { ...this.#signatureMark(view, at), id: uid() };
+  placeStamp(view: PageView, at: Pt): void {
+    if (!this.stamp) return;
+    const mark = { ...this.#stampMark(view, at), id: uid() };
     this.editor.addMark(view.entry.id, mark);
     this.setTool('select');
     this.select({ pageId: view.entry.id, markId: mark.id });
-    announce('Signature placed. Use the arrow keys to move it.');
+    announce('Placed. Use the arrow keys to move it.');
   }
 
   // ------------------------------------------------------------ typing

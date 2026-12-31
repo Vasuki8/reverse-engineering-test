@@ -62,39 +62,39 @@ const textKey = (value: PDFObject | undefined): string | undefined =>
       ? value.decodeText()
       : undefined;
 
-/** Finds the page a bookmark points at, following named destinations. */
-const destinationResolver = (doc: PDFDocument): ((dest: PDFObject | undefined) => PDFObject | undefined) => {
-  const { context, catalog } = doc;
-  let named: Map<string, PDFObject> | undefined;
-  const loadNamed = (): Map<string, PDFObject> => {
-    const map = new Map<string, PDFObject>();
-    for (const [key, value] of dictAt(catalog, 'Dests')?.entries() ?? []) map.set(key.decodeText(), value);
-    const names = dictAt(catalog, 'Names');
-    const root = names && dictAt(names, 'Dests');
-    const stack = root ? [root] : [];
-    const seen = new Set<PDFDict>();
-    while (stack.length) {
-      const node = stack.pop()!;
-      if (seen.has(node)) continue;
-      seen.add(node);
-      const kids = arrayAt(node, 'Kids');
-      kids?.asArray().forEach((_, i) => {
-        const kid = kids.lookup(i);
-        if (kid instanceof PDFDict) stack.push(kid);
-      });
-      const pairs = arrayAt(node, 'Names');
-      for (let i = 0; pairs && i + 1 < pairs.size(); i += 2) {
-        const key = textKey(pairs.lookup(i));
-        if (key !== undefined) map.set(key, pairs.get(i + 1));
-      }
+/** Places in the document that have a name, in the order the file lists them */
+export const namedDestinations = ({ catalog }: PDFDocument): { key: PDFObject; name: string; value: PDFObject }[] => {
+  const found = [...(dictAt(catalog, 'Dests')?.entries() ?? [])].map(([key, value]) => ({ key: key as PDFObject, name: key.decodeText(), value }));
+  const names = dictAt(catalog, 'Names');
+  const root = names && dictAt(names, 'Dests');
+  const stack = root ? [root] : [];
+  const seen = new Set<PDFDict>();
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    const kids = arrayAt(node, 'Kids');
+    const below = (kids?.asArray() ?? []).map((_, i) => kids!.lookup(i)).filter((kid) => kid instanceof PDFDict);
+    stack.push(...below.reverse());
+    const pairs = arrayAt(node, 'Names');
+    for (let i = 0; pairs && i + 1 < pairs.size(); i += 2) {
+      const key = pairs.lookup(i);
+      const name = textKey(key);
+      if (key && name !== undefined) found.push({ key, name, value: pairs.get(i + 1) });
     }
-    return map;
-  };
+  }
+  return found;
+};
+
+/** Finds the page a bookmark points at, following named destinations. */
+export const destinationResolver = (doc: PDFDocument): ((dest: PDFObject | undefined) => PDFObject | undefined) => {
+  const { context } = doc;
+  let named: Map<string, PDFObject> | undefined;
   return (dest) => {
     let value = context.lookup(dest);
     const key = textKey(value);
     if (key !== undefined) {
-      named ??= loadNamed();
+      named ??= new Map(namedDestinations(doc).map(({ name, value }) => [name, value]));
       value = context.lookup(named.get(key));
     }
     if (value instanceof PDFDict) value = value.lookup(N('D'));
@@ -168,6 +168,13 @@ const pruneOutline = (doc: PDFDocument, dropped: Set<PDFObject>): void => {
 
 const pruneStructure = (context: PDFContext, root: PDFDict, dropped: Set<PDFObject>): void => {
   const seen = new Set<PDFDict>();
+  /** Elements that lost something below them */
+  const cut = new Set<PDFObject | undefined>();
+  /** Their spoken text, descriptions and titles may quote what is gone. */
+  const forget = (dict: PDFDict): void => {
+    cut.add(dict);
+    for (const key of ['ActualText', 'Alt', 'E', 'T', 'A']) dict.delete(N(key));
+  };
 
   const keep = (value: PDFObject, inherited: PDFObject | undefined): boolean => {
     const target = context.lookup(value);
@@ -179,6 +186,7 @@ const pruneStructure = (context: PDFContext, root: PDFDict, dropped: Set<PDFObje
     const type = nameAt(target, 'Type');
     if (type === 'MCR' || type === 'OBJR') return !(page && dropped.has(page));
     const survived = filterKids(target, page);
+    if (survived === undefined && !page) forget(target);
     const alive = survived === undefined ? !(page && dropped.has(page)) : survived;
     if (!alive && value instanceof PDFRef) context.delete(value);
     return alive;
@@ -192,6 +200,7 @@ const pruneStructure = (context: PDFContext, root: PDFDict, dropped: Set<PDFObje
     if (!(list instanceof PDFArray)) {
       const alive = keep(raw, page);
       if (!alive) dict.delete(N('K'));
+      if (!alive || cut.has(list)) forget(dict);
       return alive;
     }
     const items = list.asArray();
@@ -200,6 +209,7 @@ const pruneStructure = (context: PDFContext, root: PDFDict, dropped: Set<PDFObje
     const replacement = PDFArray.withContext(context);
     for (const item of alive) replacement.push(item);
     dict.set(N('K'), replacement);
+    if (alive.length < items.length || alive.some((item) => cut.has(context.lookup(item)))) forget(dict);
     return alive.length > 0;
   };
 

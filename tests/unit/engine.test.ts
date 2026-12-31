@@ -1,6 +1,6 @@
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFString, type PDFRef } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { buildPdf } from '../../src/engine/build';
+import { buildPdf, picturesToPdf } from '../../src/engine/build';
 import { MARK_KEY } from '../../src/engine/draw';
 import { inspectPdf, parseMark } from '../../src/engine/inspect';
 import { chunkPages, parseRanges } from '../../src/engine/ranges';
@@ -165,7 +165,7 @@ describe('marks', () => {
     const out = await buildPdf(
       input(bytes, [
         page('main', 0, {
-          marks: [{ id: 's', type: 'image', color: '#000000', png: RED_PNG, rot: 90, rect: { x: 50, y: 50, w: 40, h: 120 } }],
+          marks: [{ id: 's', type: 'image', color: '#000000', src: RED_PNG, rot: 90, rect: { x: 50, y: 50, w: 40, h: 120 } }],
         }),
       ]),
     );
@@ -173,6 +173,141 @@ describe('marks', () => {
     expect(await (await (await open(out)).getPage(1)).getAnnotations()).toEqual([]);
     expect(decompress(out)).toMatch(/\/Subtype \/Image/);
     expect(await texts(out)).toEqual(['A page 1']);
+  });
+
+  it('stores a picture once, however many pages use it', async () => {
+    const bytes = await (await makePdf('A', 3)).save();
+    const mark = { id: 'w', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 400, h: 500 }, watermark: true } as const;
+    const out = await buildPdf(input(bytes, [0, 1, 2].map((i) => page('main', i, { marks: [mark] }))));
+    qpdfCheck(out);
+    expect(decompress(out).match(/\/Subtype \/Image/g)).toHaveLength(1);
+  });
+
+  it('refuses to save an area that was only covered, not removed', async () => {
+    const bytes = await (await makePdf('A', 1)).save();
+    const marks = [{ id: 'r', type: 'redact', color: '#000000', rect: { x: 40, y: 390, w: 200, h: 40 } }] as const;
+    await expect(buildPdf(input(bytes, [page('main', 0, { marks: [...marks] })]))).rejects.toThrow(/not applied/);
+  });
+
+  it('leaves no trace of a page that was replaced by a picture', async () => {
+    const doc = await makePdf('Hush', 3);
+    doc.setTitle('Hush page 2');
+    await doc.attach(new TextEncoder().encode('Hush page 2'), 'hush.txt', { mimeType: 'text/plain' });
+    addOutline(doc, [{ title: 'Open one', page: 0 }, { title: 'Hush title', page: 1 }]);
+    const field = doc.getForm().createTextField('hush-field');
+    field.setText('hush-value');
+    field.addToPage(doc.getPage(1), { x: 50, y: 300, width: 200, height: 24 });
+    const secrets = ['Hush page 2', 'Hush title', 'hush-value', 'hush-field', 'hush.txt'];
+    const hex = (text: string, digits: number): string =>
+      [...text].map((c) => c.charCodeAt(0).toString(16).padStart(digits, '0')).join('');
+    const found = (raw: string): string[] => {
+      const lower = raw.toLowerCase();
+      return secrets.filter((s) => [s.toLowerCase(), hex(s, 2), hex(s, 4)].some((form) => lower.includes(form)));
+    };
+    // First show that the search would find every one of them.
+    expect(found(decompress(await doc.save()))).toEqual(secrets);
+
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 402, h: 500 } } as const;
+    const out = await buildPdf(
+      input(
+        await doc.save(),
+        [page('main', 0), { id: 'x', source: null, size: { w: 402, h: 500 }, rotation: 0, marks: [picture] }, page('main', 2)],
+        { scrub: true },
+      ),
+    );
+    qpdfCheck(out);
+    expect(await texts(out)).toEqual(['Hush page 1', '', 'Hush page 3']);
+    const raw = decompress(out);
+    expect(found(raw)).toEqual([]);
+    expect(raw).not.toMatch(/EmbeddedFile|\/Info /);
+    expect(raw.toLowerCase()).toContain(hex('Open one', 4));
+  });
+
+  it('leaves no trace in the less obvious places', async () => {
+    const doc = await makePdf('Shown', 3);
+    const { context, catalog } = doc;
+    const N = PDFName.of;
+    const text = (value: string): PDFString => PDFString.of(value);
+    const [one, two, three] = doc.getPages().map((p) => p.ref);
+    // One list of resources for every page, as scanners and some print drivers write it.
+    const shared = context.nextRef();
+    const form = (content: string, extra = {}): PDFRef =>
+      context.register(context.stream(content, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50], Resources: shared, ...extra }));
+    const metadata = context.register(context.stream('leak-metadata', { Type: 'Metadata', Subtype: 'XML' }));
+    context.assign(
+      shared,
+      context.obj({
+        Font: { F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' } },
+        XObject: { Logo: form('0 0 5 5 re f /Inner#31 Do', { Metadata: metadata }), Inner1: form('1 1 2 2 re f % fine-inner'), Scan: form('(leak-scan) Tj') },
+      }),
+    );
+    doc.getPages().forEach((p, i) => {
+      p.node.set(N('Resources'), shared);
+      p.node.set(N('Contents'), context.register(context.stream(`BT /F1 12 Tf 50 400 Td (${i === 1 ? 'leak-text' : `fine-${i}`}) Tj ET ${i === 1 ? '/Scan Do' : '/Logo Do'}`)));
+    });
+    doc.getPage(0).node.set(N('PieceInfo'), context.obj({ App: { Private: text('leak-private') } }));
+    // A tagged paragraph that runs from page 1 to page 2, and one that is only on page 3
+    const words = (page: unknown, id: number) => ({ Type: 'MCR', Pg: page, MCID: id });
+    const element = (value: object): PDFRef => context.register(context.obj(value as never));
+    const crossing = element({ Type: 'StructElem', S: 'P', ActualText: text('leak-actual'), K: [words(one, 0), words(two, 0)] });
+    const section = element({ Type: 'StructElem', S: 'Sect', Alt: text('leak-alt'), K: [crossing] });
+    const other = element({ Type: 'StructElem', S: 'P', ActualText: text('fine-actual'), K: [words(three, 0)] });
+    const loose = element({ Type: 'StructElem', S: 'Figure', Alt: text('leak-loose') });
+    catalog.set(N('StructTreeRoot'), element({ Type: 'StructTreeRoot', K: [section, other, loose] }));
+    const link = (dest: string) => ({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9], Dest: text(dest) });
+    doc.getPage(0).node.set(N('Annots'), context.obj([link('fine-dest'), link('leak-dest')] as never));
+    catalog.set(N('Names'), context.obj({ Dests: { Names: [text('fine-dest'), [three, 'Fit'], text('leak-dest'), [two, 'Fit']] } } as never));
+    catalog.set(N('OpenAction'), context.obj({ S: 'JavaScript', JS: text('leak-script') }));
+    catalog.set(N('Threads'), context.obj([{ I: { Title: text('leak-thread') } }] as never));
+    const bytes = await doc.save();
+    const found = (raw: string): string[] => [...new Set(raw.match(/(?:leak|fine)-\w+/g))].sort();
+    const before = found(decompress(bytes));
+    expect(before.filter((s) => s.startsWith('leak'))).toEqual(
+      ['actual', 'alt', 'dest', 'loose', 'metadata', 'private', 'scan', 'script', 'text', 'thread'].map((s) => `leak-${s}`),
+    );
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 402, h: 500 } } as const;
+    const covered = { id: 'x', source: null, size: { w: 402, h: 500 }, rotation: 0, marks: [picture] } as const;
+    const out = await buildPdf(input(bytes, [page('main', 0), { ...covered, marks: [...covered.marks] }, page('main', 2)], { scrub: true }));
+    qpdfCheck(out);
+    expect(found(decompress(out))).toEqual(before.filter((s) => s.startsWith('fine')));
+    expect(await texts(out)).toEqual(['fine-0', '', 'fine-2']);
+    // The same when the page comes from another file.
+    const merged = await buildPdf({
+      sources: [{ id: 'main', bytes: await (await makePdf('A', 1)).save() }, { id: 'b', bytes }],
+      pages: [page('main', 0), page('b', 0), { ...covered, marks: [...covered.marks] }],
+      rasters: {},
+      scrub: true,
+    });
+    expect(found(decompress(merged)).filter((s) => s.startsWith('leak'))).toEqual([]);
+    expect(await texts(merged)).toEqual(['A page 1', 'fine-0', '']);
+  });
+
+  it('keeps the fonts of an added page when a picture is placed on it', async () => {
+    const doc = await makePdf('B', 2);
+    const { context } = doc;
+    // A list of resources kept apart from the page, as most apps write it
+    const fonts = context.register(context.obj({ Font: { F9: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Courier' } } }));
+    const added = doc.getPage(1).node;
+    added.set(PDFName.of('Resources'), fonts);
+    added.set(PDFName.of('Contents'), context.register(context.stream('BT /F9 12 Tf 50 400 Td (Still here) Tj ET')));
+    const picture = { id: 'p', type: 'image', color: '#000000', src: RED_PNG, rot: 0, rect: { x: 0, y: 0, w: 40, h: 40 } } as const;
+    const out = await buildPdf({
+      sources: [{ id: 'main', bytes: await (await makePdf('A', 5)).save() }, { id: 'b', bytes: await doc.save() }],
+      pages: [page('main', 0), page('b', 1, { marks: [picture] })],
+      rasters: {},
+    });
+    qpdfCheck(out);
+    const resources = (await PDFDocument.load(out)).getPage(1).node.Resources()!;
+    expect(resources.lookup(PDFName.of('Font'))!.toString()).toContain('Courier');
+    expect(resources.lookup(PDFName.of('XObject'))).toBeDefined();
+  });
+
+  it('turns pictures into pages', async () => {
+    const out = await picturesToPdf([{ src: RED_PNG, w: 400, h: 200 }, { src: RED_PNG, w: 3000, h: 4000 }]);
+    qpdfCheck(out);
+    const doc = await PDFDocument.load(out);
+    expect(doc.getPages().map((p) => [Math.round(p.getWidth()), Math.round(p.getHeight())])).toEqual([[300, 150], [632, 842]]);
+    await expect(picturesToPdf([{ src: 'data:image/svg+xml;base64,PHN2Zy8+', w: 1, h: 1 }])).rejects.toThrow(/PNG or JPEG/);
   });
 
   it('rejects malformed marks from untrusted files', () => {

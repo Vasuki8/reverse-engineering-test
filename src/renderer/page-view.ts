@@ -6,7 +6,8 @@ import { drawMarks, svg } from './marks-view';
 import { pdfjs } from './pdf';
 import { viewFor, type View } from './view-geometry';
 
-const MAX_PIXELS = 32_000_000;
+/** Phones and tablets have less memory for pictures, and show nothing at all when it runs out. */
+const MAX_PIXELS = matchMedia('(pointer: coarse)').matches ? 12_000_000 : 32_000_000;
 
 // PDF.js adds a file name to this address for each kind of comment icon. After
 // the "#" the name has no effect, so every comment gets this one picture.
@@ -65,9 +66,9 @@ export class PageView {
     return this.#page?.userUnit ?? 1;
   }
 
-  /** Width in CSS pixels at 100% */
-  get naturalWidth(): number {
-    return viewFor(this.box, this.rotation, (96 / 72) * this.userUnit).width;
+  /** Size in CSS pixels at 100% */
+  get naturalSize(): { width: number; height: number } {
+    return viewFor(this.box, this.rotation, (96 / 72) * this.userUnit);
   }
 
   get rendered(): boolean {

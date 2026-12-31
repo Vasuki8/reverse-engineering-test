@@ -44,7 +44,7 @@ test('opens a document and shows its pages', async ({ app, page }) => {
   await page.locator('#page-number').fill('3');
   await page.keyboard.press('Enter');
   await expect(app.thumb(3)).toHaveAttribute('aria-current');
-  await expect(page).toHaveTitle('three.pdf – Pagewright');
+  await expect(page).toHaveTitle('three.pdf – YouKeepPDF');
 });
 
 test('the page is not allowed to contact anything', async ({ app, page }) => {
@@ -62,7 +62,8 @@ test('the page is not allowed to contact anything', async ({ app, page }) => {
     await new Promise((r) => setTimeout(r, 100));
     return { results, blocked };
   });
-  expect(outcome.blocked.sort()).toEqual(['connect-src', 'connect-src', 'connect-src', 'img-src']);
+  // The page and the web server each block these, so a browser may report them twice.
+  expect([...new Set(outcome.blocked)].sort()).toEqual(['connect-src', 'img-src']);
   expect(outcome.results).toMatchObject({ fetch: 'blocked', socket: 'blocked', image: 'blocked' });
   // The refusals above are logged as errors, and the picture as an attempt.
   app.problems.length = 0;
@@ -80,10 +81,10 @@ test('marks up text and reopens the marks for editing', async ({ app, page }) =>
   await expect(app.sheet(1).locator('.marks.under > *')).toHaveCount(1);
   await expect(page.locator('#doc-state')).toContainText('Edited');
 
-  await page.keyboard.press('Control+z');
+  await app.press('Control+z');
   await expect(app.sheet(1).locator('.marks.under > *')).toHaveCount(0);
   await expect(page.locator('#doc-state')).toBeEmpty();
-  await page.keyboard.press('Control+y');
+  await app.press('Control+y');
   await expect(app.sheet(1).locator('.marks.under > *')).toHaveCount(1);
 
   await app.save();
@@ -92,7 +93,7 @@ test('marks up text and reopens the marks for editing', async ({ app, page }) =>
   expect(await subtypes(saved)).toEqual(['Highlight']);
 
   await app.choose('a.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await app.ready();
   await expect(app.sheet(1).locator('.marks.under > *')).toHaveCount(1);
   await page.keyboard.press('v');
@@ -105,13 +106,13 @@ test('marks up text and reopens the marks for editing', async ({ app, page }) =>
 
 test('draws shapes, lines, ink, text and comments', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 1));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.1, 0.3], [0.3, 0.4]);
   await page.keyboard.press('Escape');
-  await app.tool('Ellipse').click();
+  await app.shape('Ellipse');
   await app.drag(1, [0.4, 0.3], [0.6, 0.4]);
   await page.keyboard.press('Escape');
-  await app.tool('Arrow').click();
+  await app.shape('Arrow');
   await app.drag(1, [0.7, 0.3], [0.9, 0.4]);
   await page.keyboard.press('Escape');
   await app.tool('Draw').click();
@@ -134,7 +135,7 @@ test('draws shapes, lines, ink, text and comments', async ({ app, page }) => {
 
 test('moves and resizes an annotation', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 1));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.3], [0.4, 0.4]);
   await page.keyboard.press('v');
   const shape = app.sheet(1).locator('.marks.over > *').first();
@@ -177,7 +178,7 @@ test('keeps the cursor in a form field while the page is redrawn', async ({ app,
   await field.click();
   await page.keyboard.type('Gra');
   const before = await app.sheet(1).locator('canvas').elementHandle();
-  await page.keyboard.press('Control+-');
+  await app.press('Control+-');
   await expect.poll(() => before!.evaluate((canvas) => canvas.isConnected)).toBe(false);
   await page.keyboard.type('ce');
   await expect(field).toHaveValue('Grace');
@@ -220,7 +221,7 @@ test('signs a page', async ({ app, page }) => {
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });
 
-test('draws a signature and remembers it only when asked', async ({ app, page }) => {
+test('draws a signature and doesn’t keep it', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 1));
   await app.tool('Sign').click();
   await page.getByRole('button', { name: 'Place on page' }).click();
@@ -231,16 +232,13 @@ test('draws a signature and remembers it only when asked', async ({ app, page })
   await page.mouse.move(pad.x + 200, pad.y + 40, { steps: 6 });
   await page.mouse.move(pad.x + 320, pad.y + 110, { steps: 6 });
   await page.mouse.up();
-  await page.getByLabel(/Remember in this browser/).check();
   await page.getByRole('button', { name: 'Place on page' }).click();
   await app.click(1, [0.5, 0.35]);
   await expect(app.sheet(1).locator('.marks.over image')).toHaveCount(1);
   await app.tool('Sign').click();
-  await expect(page.locator('.saved-signature')).toHaveCount(1);
-  await expect(page.getByLabel(/Remember in this browser/)).not.toBeChecked();
-  await page.locator('.forget').click();
-  await expect(page.locator('.saved-signature')).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  await expect(page.locator('#signature-hint')).toBeVisible();
+  // Nothing private may be stored where the pages with ads could read it.
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, '']);
 });
 
 test('rearranges pages', async ({ app, page }) => {
@@ -267,7 +265,7 @@ test('rearranges pages', async ({ app, page }) => {
   await app.thumb(1).click();
   await page.getByRole('button', { name: 'Rotate pages right' }).click();
   await app.choose('b.pdf');
-  await page.getByRole('button', { name: 'Insert pages from another PDF' }).click(); // 4 B1 B2 1 3
+  await page.getByRole('button', { name: 'Insert pages from other files' }).click(); // 4 B1 B2 1 3
   await expect(page.locator('#thumbs li')).toHaveCount(5);
   await app.thumb(5).click();
   await page.getByRole('button', { name: 'Insert a blank page' }).click(); // 4 B1 B2 1 3 _
@@ -279,7 +277,7 @@ test('rearranges pages', async ({ app, page }) => {
   expect(await texts(saved)).toEqual(['A page 4', 'B page 1', 'B page 2', 'A page 1', 'A page 3', '']);
   const doc = await PDFDocument.load(saved);
   expect(doc.getPage(0).getRotation().angle).toBe(90);
-  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+z');
+  for (let i = 0; i < 6; i++) await app.press('Control+z');
   await expect(page.locator('#undo')).toBeDisabled();
   await app.thumb(1).click();
   await expect(app.sheet(1).locator('.textLayer')).toContainText('A page 1');
@@ -288,7 +286,7 @@ test('rearranges pages', async ({ app, page }) => {
 
 test('deleting a page leaves a selected annotation on another page alone', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 3));
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.2], [0.4, 0.3]);
   await expect(page.locator('.selection')).toBeVisible();
   await app.thumb(3).click();
@@ -324,14 +322,14 @@ test('saves selected pages and splits into a ZIP file', async ({ app, page }) =>
 test('opens a password-protected file and keeps it protected', async ({ app, page }) => {
   await app.put('secret.pdf', await protect({ userPassword: 'open me', ownerPassword: 'boss', permissions: { modifying: true, annotating: true, fillingForms: true, documentAssembly: true, copying: true, printing: 'highResolution' } }));
   await app.choose('secret.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await page.locator('#password-input').fill('wrong');
   await page.keyboard.press('Enter');
   await expect(page.locator('#password-error')).toBeVisible();
   await page.locator('#password-input').fill('open me');
   await page.keyboard.press('Enter');
   await app.ready();
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.2, 0.3], [0.4, 0.4]);
   await app.save();
   const saved = await app.read('secret.pdf');
@@ -339,7 +337,7 @@ test('opens a password-protected file and keeps it protected', async ({ app, pag
   await expect(open(saved)).rejects.toThrow(/password/i);
   expect(await texts(saved, 'open me')).toEqual(['Secret page 1', 'Secret page 2']);
   // The working copy must still save after a second change.
-  await app.tool('Rectangle').click();
+  await app.shape('Rectangle');
   await app.drag(1, [0.5, 0.3], [0.7, 0.4]);
   await app.save();
   expect(await (await (await open(await app.read('secret.pdf'), 'open me')).getPage(1)).getAnnotations()).toHaveLength(2);
@@ -351,10 +349,10 @@ test('respects the author’s limits', async ({ app, page }) => {
   await expect(page.getByRole('button', { name: 'Delete pages' })).toBeDisabled();
   await app.tool('Highlight').click();
   await expect(page.locator('#toast')).toContainText('doesn’t allow');
-  await page.keyboard.press('Control+p');
+  await app.press('Control+p');
   await expect(page.locator('#toast')).toContainText('doesn’t allow this PDF to be printed');
   await app.sheet(1).locator('.textLayer span').first().dblclick();
-  await page.keyboard.press('Control+c');
+  await app.press('Control+c');
   await expect(page.locator('#toast')).toContainText('doesn’t allow text to be copied');
 });
 
@@ -365,7 +363,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
 
   // Changed by another program since it was opened
   await page.evaluate(() => void (window.disk['a.pdf']!.modified = 5000));
-  await page.keyboard.press('Control+s');
+  await app.press('Control+s');
   await expect(page.locator('#confirm-title')).toHaveText('This file was changed by another app');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await app.idle();
@@ -376,7 +374,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
     window.disk['a.pdf']!.permission = 'denied';
     window.dismissSave = true;
   });
-  await page.keyboard.press('Control+s');
+  await app.press('Control+s');
   await app.idle();
   await expect(page.locator('#doc-state')).toContainText('Edited');
   expect(await page.evaluate(() => window.disk['a.pdf']!.writes)).toBe(0);
@@ -384,7 +382,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
   // Opening something else asks first
   await app.put('b.pdf', await simple('B', 1));
   await app.choose('b.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await expect(page.locator('#confirm-title')).toHaveText('Discard your changes?');
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('#doc-name')).toHaveText('a.pdf');
@@ -394,7 +392,7 @@ test('never silently overwrites or loses work', async ({ app, page }) => {
     window.dismissSave = false;
     window.saveName = 'c.pdf';
   });
-  await page.keyboard.press('Control+Shift+S');
+  await app.press('Control+Shift+S');
   await expect(page.locator('#doc-name')).toHaveText('c.pdf');
   expect(await texts(await app.read('c.pdf'))).toEqual(['A page 2']);
   expect(await texts(await app.read('a.pdf'))).toEqual(['A page 1', 'A page 2']);
@@ -409,7 +407,7 @@ test('saves a file with no changes byte for byte', async ({ app }) => {
 
 test('finds text across pages', async ({ app, page }) => {
   await app.open('a.pdf', await simple('Apple', 6));
-  await page.keyboard.press('Control+f');
+  await app.press('Control+f');
   await page.locator('#find-input').fill('apple page');
   await expect(page.locator('#find-count')).toHaveText(/1 of 6/);
   await page.keyboard.press('Shift+Enter');
@@ -429,8 +427,12 @@ test('prints every page at its own size', async ({ app, page }) => {
       document.body.dataset.printed = `${length} ${document.getElementById('print-style')!.textContent}`;
     };
   });
-  await page.keyboard.press('Control+p');
+  await app.press('Control+p');
   await expect(page.locator('body')).toHaveAttribute('data-printed', /^3 @page sheet-401x500 \{ size: 401pt 500pt/);
+  // Phones read the pages after this point, so they stay until the app is used again.
+  await expect(page.locator('#print img')).toHaveCount(3);
+  await app.idle();
+  await page.keyboard.press('Shift');
   await expect(page.locator('#print img')).toHaveCount(0);
 });
 
@@ -459,11 +461,11 @@ test('explains files it can’t open and keeps the current one', async ({ app, p
   await app.open('a.pdf', await simple('A', 1));
   await app.put('notes.pdf', new TextEncoder().encode('just text'));
   await app.choose('notes.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await expect(page.locator('#toast')).toContainText('isn’t a PDF');
   await app.put('broken.pdf', new TextEncoder().encode('%PDF-1.7\nnothing useful'));
   await app.choose('broken.pdf');
-  await page.keyboard.press('Control+o');
+  await app.press('Control+o');
   await expect(page.locator('#toast')).toContainText('damaged');
   await expect(page.locator('#doc-name')).toHaveText('a.pdf');
   await expect(app.sheet(1).locator('.textLayer')).toContainText('A page 1');
@@ -474,7 +476,7 @@ test('falls back to an ordinary download in other browsers', async ({ app, page 
   await app.open('a.pdf', await simple('A', 2));
   await page.evaluate(() => void Object.assign(window, { showSaveFilePicker: undefined }));
   const download = page.waitForEvent('download');
-  await page.keyboard.press('Control+Shift+S');
+  await app.press('Control+Shift+S');
   expect((await download).suggestedFilename()).toBe('a.pdf');
   await expect(page.locator('#toast')).toContainText('Downloaded');
 });

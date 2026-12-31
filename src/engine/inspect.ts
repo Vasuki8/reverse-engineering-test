@@ -33,7 +33,9 @@ export const parseMark = (json: string): Mark | null => {
     case 'highlight':
     case 'underline':
     case 'strike':
-      return list(raw.rects, isRect) && isRot(rot) ? { ...base, type, rects: raw.rects, rot } : null;
+      return list(raw.rects, isRect) && isRot(rot)
+        ? { ...base, type, rects: raw.rects, rot, ...(isText(text) ? { text } : {}) }
+        : null;
     case 'ink':
       return list(raw.strokes, (s): s is Pt[] => list(s, isPt)) && isWidth(width)
         ? { ...base, type, strokes: raw.strokes, width }
@@ -48,7 +50,7 @@ export const parseMark = (json: string): Mark | null => {
         : null;
     case 'text':
       return isRect(rect) && isRot(rot) && isText(text) && list(raw.lines, isText) && isWidth(raw.size)
-        ? { ...base, type, rect, rot, text, lines: raw.lines, size: raw.size }
+        ? { ...base, type, rect, rot, text, lines: raw.lines, size: raw.size, ...(raw.numbering === true ? { numbering: true } : {}) }
         : null;
     case 'note':
       return isPt(raw.at) && isRot(rot) && isText(text) ? { ...base, type, at: raw.at, rot, text } : null;

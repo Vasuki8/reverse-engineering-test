@@ -78,11 +78,20 @@ test('has no trace of ads until there is a publisher ID', ({ folder }) => {
   expect(read(folder, 'privacy/index.html')).toContain('has no ads or visitor tracking');
 });
 
+test('says nothing about contact when there is no address', ({ folder }) => {
+  expect(build(folder, settings)).toMatchObject({ ok: true });
+  for (const file of ['about/index.html', 'privacy/index.html', 'terms/index.html']) expect(read(folder, file), file).toContain('mailto:hello@example.com');
+  expect(build(folder, { ...settings, contactEmail: '' })).toMatchObject({ ok: true });
+  for (const file of files(folder).filter((f) => f.endsWith('.html') && !f.startsWith('editor/'))) {
+    expect(read(folder, file), file).not.toMatch(/mailto:|contact|get in touch|write to (us|you)|\{\{/i);
+  }
+});
+
 test('won’t build a site that isn’t ready, but shows a preview', ({ folder }) => {
   const blank = { name: 'YouKeepPDF', url: '', operator: '', contactEmail: '', adsense: { publisherId: 'ca-pub-1', homeSlot: '', guideSlot: '', guideEndSlot: '' } };
   const refused = build(folder, blank);
   expect(refused.ok).toBe(false);
-  for (const setting of ['url', 'contactEmail', 'adsense.publisherId']) expect(refused.output).toContain(setting);
+  for (const setting of ['url', 'adsense.publisherId']) expect(refused.output).toContain(setting);
   expect(existsSync(path.join(folder, 'site'))).toBe(false);
   expect(build(folder, blank, '--preview')).toMatchObject({ ok: true });
   expect(read(folder, 'index.html')).toContain('An ad would go here');

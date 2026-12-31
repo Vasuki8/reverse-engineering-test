@@ -52,7 +52,7 @@ The website is a folder of plain files. The home page and guides can show ads. T
 | Setting | What it is |
 |---|---|
 | `url` | The site's address, such as `https://example.com`. Required. |
-| `contactEmail` | Where visitors can write to you. Required. |
+| `contactEmail` | Where visitors can write to you. If it's blank, the pages don't mention contact. Privacy laws and ad networks may expect one. |
 | `operator` | Who runs the site. Many countries require a business to say so. |
 | `adsense` | Leave blank until Google has approved the site. |
 

@@ -58,12 +58,18 @@ The website is a folder of plain files. The home page and guides can show ads. T
 
 **2. Your own domain.** Google's help pages say [subdomains are only accepted on its partner sites](https://support.google.com/adsense/answer/2784438), so a free address such as `something.pages.dev` is not enough for ads.
 
-**3. Hosting.** Any host for plain files works if it reads a [`_headers` file](https://developers.cloudflare.com/pages/configuration/headers/), such as Cloudflare Pages or Netlify. GitHub Pages doesn't read one, and [isn't meant for running a business](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
+**3. Hosting.** `wrangler.jsonc` holds the settings for Cloudflare, including the domain. If the domain changes, change it there and in `site/config.json`.
 
+In the Cloudflare dashboard, go to **Workers & Pages > Create application > From Git repository**, pick this repository, and use:
+
+- Project name: `youkeeppdf`
+- Production branch: `main`
 - Build command: `npm run site`
-- Output folder: `dist/site`
+- Deploy command: `npx wrangler deploy`
 
-On Cloudflare Pages, choose **Import an existing Git repository**, pick `main` as the production branch, and add your domain under **Custom domains** once the first build is done.
+Every push to `main` then updates the site.
+
+Another host for plain files works too if it reads a [`_headers` file](https://developers.cloudflare.com/workers/static-assets/headers/): build with `npm run site` and publish `dist/site`. GitHub Pages doesn't read one, and [isn't meant for running a business](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
 Keep the host's visitor analytics off. Cloudflare's free plan [turns it on by itself](https://developers.cloudflare.com/speed/observatory/rum-beacon/), and the privacy page says there is no tracking. The site also tells the host not to add scripts to its pages, and the editor blocks them.
 

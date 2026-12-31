@@ -284,6 +284,25 @@ test('rearranges pages', async ({ app, page }) => {
   await expect(page.locator('#doc-state')).toContainText('Edited');
 });
 
+test('drops a page where the pointer is let go, however quickly', async ({ app, page }) => {
+  await app.open('a.pdf', await simple('A', 4));
+  // Everything in one go, so that the screen can't refresh between the last move and letting go
+  await page.locator('#thumbs').evaluate((list) => {
+    list.setPointerCapture = () => {};
+    const at = (n: number): DOMRect => list.children[n]!.getBoundingClientRect();
+    const send = (type: string, y: number): void => {
+      const { left } = at(3);
+      list.children[3]!.dispatchEvent(new PointerEvent(type, { clientX: left + 60, clientY: y, pointerId: 5, isPrimary: true, bubbles: true, cancelable: true }));
+    };
+    send('pointerdown', at(3).top + 60);
+    send('pointermove', at(2).top + 8);
+    send('pointermove', at(0).top + 8);
+    send('pointerup', at(0).top + 8);
+  });
+  await app.thumb(1).click();
+  await expect(app.sheet(1).locator('.textLayer')).toContainText('A page 4');
+});
+
 test('deleting a page leaves a selected annotation on another page alone', async ({ app, page }) => {
   await app.open('a.pdf', await simple('A', 3));
   await app.shape('Rectangle');

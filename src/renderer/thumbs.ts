@@ -339,6 +339,11 @@ export class Thumbs {
   #up(event: PointerEvent): void {
     const drag = this.#drag;
     if (!drag || event.pointerId !== drag.pointer) return;
+    if (drag.active) {
+      // The marker only follows once per frame, so it can still be at an earlier spot.
+      drag.y = event.clientY;
+      this.#placeMarker();
+    }
     const { active, before, id } = drag;
     this.#endDrag();
     if (!active) this.#click(id, event);

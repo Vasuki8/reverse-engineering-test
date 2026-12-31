@@ -29,7 +29,7 @@ Then open http://localhost:4173. Boxes show where the ads would go.
 
 ## Browsers
 
-Chrome, Edge, Firefox and Safari work, in versions from mid-2024 on: Chrome and Edge 125, Firefox 125, and Safari and iOS 17.5. Older ones show a message asking to update.
+Chrome, Edge, Firefox and Safari work, in versions from mid-2024 on: Chrome and Edge 125, Firefox 125, and Safari and iOS 17.5. Older ones show a message asking to update. The oldest versions tried are Firefox 125 and Chrome 126; the Safari 17.5 minimum comes from the features the editor uses and hasn't been tried.
 
 - **Chrome and Edge on a computer:** Save writes back to the file you opened, after the browser asks for permission.
 - **Everywhere else:** Save downloads a new copy. Those browsers don't let a website change a file.

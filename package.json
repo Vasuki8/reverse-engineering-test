@@ -1,7 +1,7 @@
 {
   "name": "youkeeppdf",
   "version": "0.1.0",
-  "description": "A PDF editor that runs in Chrome from a single HTML file. Documents never leave the computer.",
+  "description": "A website for editing PDFs in any current browser. Documents never leave the device.",
   "private": true,
   "license": "UNLICENSED",
   "author": "YouKeepPDF",

@@ -63,7 +63,9 @@ The website is a folder of plain files. The home page and guides can show ads. T
 - Build command: `npm run site`
 - Output folder: `dist/site`
 
-Leave the host's own analytics and script features off for `/editor/`. The editor blocks them.
+On Cloudflare Pages, choose **Import an existing Git repository**, pick `main` as the production branch, and add your domain under **Custom domains** once the first build is done.
+
+Keep the host's visitor analytics off. Cloudflare's free plan [turns it on by itself](https://developers.cloudflare.com/speed/observatory/rum-beacon/), and the privacy page says there is no tracking. The site also tells the host not to add scripts to its pages, and the editor blocks them.
 
 **4. Ads.** Apply to [AdSense](https://adsense.google.com) with the live site. Approval is Google's decision.
 

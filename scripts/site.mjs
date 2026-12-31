@@ -225,11 +225,14 @@ write(
     home: `<p class="home"><a href="/">About ${values.name}</a> · <a href="/guides/">Guides</a> · <a href="/privacy/">Privacy</a></p>`,
   }),
 );
+// "no-transform" stops the host from adding its own scripts to the pages. Cloudflare's
+// free plan adds visitor analytics by default, and the privacy page says there is none.
+// The editor doesn't need it, because its policy blocks any added script.
 write(
   '_headers',
   `/*
   X-Content-Type-Options: nosniff
-
+${pages.map((path) => `\n${path}\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n`).join('')}
 /editor/*
   Content-Security-Policy: ${csp}; frame-ancestors 'none'
   Cross-Origin-Opener-Policy: same-origin

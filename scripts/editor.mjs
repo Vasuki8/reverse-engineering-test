@@ -74,7 +74,8 @@ const addFolder = (folder, wanted) => {
 addFolder('cmaps', (f) => f.endsWith('.bcmap'));
 addFolder('standard_fonts', (f) => !f.startsWith('LICENSE'));
 addFolder('wasm', (f) => f === 'openjpeg.wasm' || f === 'jbig2.wasm');
-const packed = Buffer.from(zipSync(files, { level: 9 })).toString('base64');
+// A fixed date, so that visitors only download the editor again when it has changed.
+const packed = Buffer.from(zipSync(files, { level: 9, mtime: new Date(2026, 0, 1) })).toString('base64');
 
 // ---------------------------------------------------------------- the page
 
